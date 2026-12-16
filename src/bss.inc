@@ -74,3 +74,18 @@ g_c             rs.b    1               ; current QL colour
 g_open          rs.b    1
 g_gcur          rs.b    1               ; graphic cursor shown
 g_rc            rs.b    1               ; raster coordinates (GEM)
+; serial ports (ser.s)
+ser_rxh         rs.w    2               ; receive ring: head (written by the IRQ)
+ser_rxt         rs.w    2               ;                tail (read by CP/M)
+ser_ovr         rs.w    2               ; bytes lost: ring full
+kb_k1           rs.w    1               ; keyboard polls: 25 (50 Hz poll: 50)
+kb_k2           rs.w    1               ;                  2 (4)
+ser_baud        rs.b    2               ; baud code per port (0 = 19200 .. 7 = 75)
+ser_open        rs.b    2               ; IPC receiver open
+ser_hsoff       rs.b    2               ; handshake given up / switched off
+ser_ctl         rs.b    1               ; last PC_TCTRL value
+ser_aux         rs.b    1               ; port of AUX:
+ser_lst         rs.b    1               ; port of LST:
+ser_nopen       rs.b    1               ; open receivers
+ipc_stat        rs.b    1               ; last IPC status byte
+                rs.b    1

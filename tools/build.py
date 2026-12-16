@@ -151,6 +151,8 @@ def main():
     print('loader cpm68k_bin: %d bytes' % ldr)
     vasm(os.path.join(SRC, 'qlfmt.s'), os.path.join(BUILD, 'qlfmt.68k'), {})
     vasm(os.path.join(SRC, 'gsxdemo.s'), os.path.join(BUILD, 'gsxdemo.68k'), {})
+    vasm(os.path.join(SRC, 'sercfg.s'), os.path.join(BUILD, 'sercfg.68k'), {})
+    vasm(os.path.join(SRC, 'serterm.s'), os.path.join(BUILD, 'serterm.68k'), {})
     with open(os.path.join(BUILD, 'boot'), 'w', newline='\n') as f:
         f.write('100 REMark CP/M-68K for QL + Trump Card + QICT OS card\n')
         f.write('110 a=RESPR(%d)\n' % ((ldr + 1023) & ~1023))

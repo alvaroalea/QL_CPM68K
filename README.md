@@ -90,6 +90,43 @@ de disco CP/M de este formato. `tools/mkqldisk.py` crea discos QDOS.
   - ALT pone a 1 el bit 7.
   - CAPS LOCK funciona.
 
+### Puertos serie: SER1 y SER2
+
+El BIOS maneja los dos puertos RS-232 del QL. La transmisión la hace el
+ZX8302 (registros `$18002` y `$18022`, con el handshake de CTS/DTR) y la
+recepción el IPC (8049), que guarda 23 bytes por puerto; el BIOS los pasa a un
+anillo de 256 bytes por puerto en la interrupción de cuadro (50 Hz, cada
+cuadro mientras haya un puerto abierto). Formato: 8 bits, sin paridad.
+
+| Dispositivo CP/M | Puerto | Funciones BIOS |
+|------------------|--------|----------------|
+| `AUX:` (RDR:/PUN:) | SER1 (por defecto) | 6 AUXOUT, 7 AUXIN, 17 estado de entrada |
+| `LST:` (PRN:)     | SER2 (por defecto) | 5 LIST, 15 estado |
+
+`AUXIN` espera al byte; CTRL+C en la consola la interrumpe devolviendo ^Z.
+Velocidades: 75, 300, 600, 1200, 2400, 4800, 9600 (por defecto) y 19200
+baudios. Con 19200 el IPC (23 bytes) se desborda si el programa no lee a
+menudo (BIOS 37, poll): hasta 9600 es seguro. **La velocidad de recepción es
+una sola para los dos puertos** (limitación del IPC); la de transmisión es
+independiente. Si el otro extremo mantiene parado el handshake más de 2 s, se
+desactiva para ese puerto (hasta `SERCFG puerto baud HS`), para que no se
+cuelgue el sistema con el cable sin conectar.
+
+```
+A>SERCFG                      muestra la configuración
+A>SERCFG 1 4800               SER1 a 4800 baudios (HS / NOHS: handshake)
+A>SERCFG AUX=2 LST=1          intercambia los puertos de AUX: y LST:
+A>SERTERM                     terminal tonto consola <-> AUX: (CTRL+] sale)
+A>^P                          eco de la consola a LST: (SER2)
+```
+
+Funciones de BIOS nuevas (por BDOS 50): 32 configurar puerto (`d1`=0/1,
+`d2`=baudios, +$10000 sin handshake, +$20000 con handshake), 33 asignar
+AUX/LST, 34 estado (bytes pendientes en `d0.w`, $10000 listo para enviar,
+$20000 parado por handshake, $40000 abierto), 35 vaciar el anillo, 36
+abrir/cerrar el receptor, 37 leer el IPC ahora, 38 leer la configuración.
+El código está en `src/ser.s`.
+
 ### Gráficos: GSX-68K
 
 El BIOS incluye un GSX-68K residente: GDOS más el driver de la pantalla del
@@ -165,9 +202,9 @@ reubicación (`tools/reloc.py`), comprobando que reproduce exactamente las
 otras dos imágenes.
 
 - Con 256K de expansión o más, la TPA va de $40000 al sistema.
-- Con menos, empieza en la RAM interna libre (≈$33C00).
-- Mínimo: 128K + 64K de expansión (≈293K en total); con 320K queda una TPA
-  de 73K. Probado hasta 4MB (3800K de TPA).
+- Con menos, empieza en la RAM interna libre (≈$34000).
+- Mínimo: 128K + 64K de expansión (≈295K en total); con 320K queda una TPA
+  de 72K. Probado hasta 4MB (3800K de TPA).
 - Si no cabe, el cargador vuelve a BASIC con *out of memory* sin tocar
   nada.
 
@@ -224,7 +261,8 @@ opcionalmente, binutils-m68k para desensamblar.
 de dirección activos), no un emulador general. Emula:
 
 - ROM y RAM del QL.
-- ZX8302: interrupción de cuadro, bit de 65536 Hz y enlace IPC con teclado.
+- ZX8302: interrupción de cuadro, bit de 65536 Hz, enlace IPC con teclado y
+  los dos puertos serie (transmisión, recepción por el IPC, handshake).
 - Pantalla en modo 4: OCR del texto y volcado PPM.
 - RAM de la Trump Card, y su WD1770 + latch de unidades con imágenes de 720K
   (incluido *write track*).
@@ -242,6 +280,8 @@ de dirección activos), no un emulador general. Emula:
   autoboot de `flp1_boot` → LBYTES/CALL → CP/M.
 - Un disco formateado y escrito **por la propia ROM de la Trump Card**, leído
   desde CP/M y copiado byte a byte.
+- Puertos serie: `SERCFG`, `SERTERM` (envío por el ZX8302 y recepción por el
+  IPC), `LST:` en SER2 con CTRL+P y el fin de espera del handshake.
 - Tamaños de memoria, con el arranque completo (Minerva + ROM de la Trump
   Card): CP/M con 256K (vuelta a BASIC), 320K, 1008K (ROM encima) y 4MB. La orden
   `ramtop K` del emulador fija la RAM (bus de 20 bits hasta 1MB, de 24
@@ -250,6 +290,10 @@ de dirección activos), no un emulador general. Emula:
 ## Pendiente / riesgos en hardware real
 
 - **No se ha probado en un QL real.**
+- **Puertos serie sin probar en un QL real.** El modelo del hardware sale de la
+  documentación de Minerva y del firmware del IPC, y se ha probado en `qlemu`
+  (que se ha ampliado con el ZX8302 serie y el IPC) pero no en sQLux, cuyo
+  emulador no implementa ni la transmisión ni la recepción por hardware.
 - Temporización del bucle de lectura/escritura del WD1770: estimo unos 24 µs
   por byte en el peor caso, frente a los 32 µs disponibles; la ROM de la TC
   usa un bucle equivalente.

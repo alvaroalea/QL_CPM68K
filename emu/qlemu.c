@@ -79,6 +79,17 @@ static int ipc_params(int c)
     }
 }
 
+/* serial ports: ZX8302 transmit + IPC receive (SER1 = 0, SER2 = 1) */
+static uint8_t ser_ctl;                         /* last write to $18002 */
+static unsigned char ser_out[2][65536];
+static int ser_outn[2], ser_outbaud[2] = {-1, -1};
+static unsigned char ser_in[2][65536];
+static int ser_inh[2], ser_int[2], ser_open[2], ser_hold[2];
+static int ser_ipcbaud = -1;
+static uint64_t ser_txbusy;
+static const int ser_rates[8] = {19200, 9600, 4800, 2400, 1200, 600, 300, 75};
+static int ser_avail(int p) { return ser_inh[p] - ser_int[p]; }
+
 static int key_ready(void) { return kq_head != kq_tail && now() >= kq_next; }
 
 static int ipclog;
@@ -88,7 +99,20 @@ static void ipc_exec(void)
     if (ipclog) printf("IPC cmd %d par %X\n", ipc_cmd, ipc_acc);
     switch (ipc_cmd) {
     case 1:
-        ipc_put(key_ready() ? 1 : 0, 8);
+        ipc_put((key_ready() ? 1 : 0) | (ser_open[0] && ser_avail(0) ? 0x10 : 0) |
+                (ser_open[1] && ser_avail(1) ? 0x20 : 0), 8);
+        break;
+    case 2: case 3: ser_open[ipc_cmd - 2] = 1; break;
+    case 4: case 5: ser_open[ipc_cmd - 4] = 0; break;
+    case 6: case 7: {
+        int p = ipc_cmd - 6, n = ser_open[p] ? ser_avail(p) : 0;
+        if (n > 23) n = 23;                 /* the IPC buffer holds 23 bytes */
+        ipc_put(n, 8);
+        while (n--) ipc_put(ser_in[p][ser_int[p]++], 8);
+        break;
+    }
+    case 13:
+        ser_ipcbaud = ipc_acc & 7;
         break;
     case 8:
         if (key_ready()) {
@@ -100,7 +124,7 @@ static void ipc_exec(void)
         } else
             ipc_put(0, 4);
         break;
-    case 6: case 7: case 9:
+    case 9:
         ipc_put(0, 8);
         break;
     case 15:
@@ -375,7 +399,9 @@ static uint8_t io_read(uint32_t a)
     if (a >= 0x1C000 && a < 0x1E000) return fdc_read(a);
     if (a >= 0x1E000) return 0xFF;
     switch (a & 0x63) {
-    case 0x20: return (ipc_bit7 ? 0x80 : 0) | 0x08;
+    case 0x20: return (ipc_bit7 ? 0x80 : 0) | 0x08 |
+                      (now() < ser_txbusy ? 0x02 : 0) |
+                      (ser_hold[0] ? 0x10 : 0) | (ser_hold[1] ? 0x20 : 0);
     case 0x21: {
         uint8_t b = pc_pending & 0x1F;
         if ((now() * 65536 / CLK) & 1) b |= 0x20;
@@ -391,6 +417,16 @@ static void io_write(uint32_t a, uint8_t v)
     if (a >= 0x1C000 && a < 0x1E000) { fdc_write(a, v); return; }
     if (a >= 0x1E000) { ctl = v; return; }
     switch (a & 0x63) {
+    case 0x02: ser_ctl = v; break;
+    case 0x22: {                            /* transmit register */
+        if (ser_ctl & 0x10) break;          /* microdrive / network mode */
+        int p = (ser_ctl >> 3) & 1;
+        if (now() < ser_txbusy) { printf("SER: byte written while the buffer was full\n"); failed = 1; }
+        if (ser_outn[p] < 65536) ser_out[p][ser_outn[p]++] = v;
+        ser_outbaud[p] = ser_rates[ser_ctl & 7];
+        ser_txbusy = now() + (uint64_t)CLK * 10 / ser_rates[ser_ctl & 7];
+        break;
+    }
     case 0x03: ipc_write(v); break;
     case 0x21: pc_pending &= ~(v & 0x1F); update_irq(); break;
     default: break;
@@ -768,6 +804,35 @@ int main(int argc, char **argv)
             if (b == 'L' || b == 'l') qimi_left = v; else qimi_right = v;
         }
         else if (!strcmp(cmd, "ipclog")) ipclog = atoi(rest);
+        else if (!strcmp(cmd, "serin")) {        /* serin PORT TEXT: bytes arrive */
+            int p = atoi(rest) - 1;
+            char *t = strchr(rest, ' ');
+            if (p < 0 || p > 1 || !t) { printf("bad serin\n"); failed = 1; }
+            else {
+                unescape(t + 1);
+                for (char *c = t + 1; *c; c++) ser_in[p][ser_inh[p]++] = *c;
+            }
+        } else if (!strcmp(cmd, "serhold")) {    /* serhold PORT 0|1 */
+            int p = atoi(rest) - 1;
+            ser_hold[p & 1] = atoi(strchr(rest, ' ') + 1);
+        } else if (!strcmp(cmd, "expectser")) {  /* expectser PORT [@BAUD] TEXT */
+            int p = atoi(rest) - 1;
+            char *t = strchr(rest, ' ') + 1;
+            if (*t == '@') {
+                int b = atoi(t + 1);
+                if (ser_outbaud[p] != b) {
+                    printf("EXPECT FAILED: SER%d baud %d, wanted %d\n", p + 1, ser_outbaud[p], b);
+                    failed = 1;
+                }
+                t = strchr(t, ' ') + 1;
+            }
+            unescape(t);
+            ser_out[p][ser_outn[p]] = 0;
+            if (!strstr((char *)ser_out[p], t)) {
+                printf("EXPECT FAILED: SER%d sent \"%s\", wanted \"%s\"\n", p + 1, ser_out[p], t);
+                failed = 1;
+            }
+        }
         else if (!strcmp(cmd, "start")) {
             unsigned addr = strtoul(rest, 0, 0);
             FILE *l = fopen(argv[2], "rb");
@@ -818,7 +883,7 @@ int main(int argc, char **argv)
                 if (*p == '\\' && p[1] == 'n') { buf[n++] = '\n'; p++; }
                 else if (*p == '\\' && p[1] == 'e') { buf[n++] = 27; p++; }
                 else if (*p == '\\' && p[1] == 's') { buf[n++] = ' '; p++; }
-                else if (*p == '^' && p[1]) { buf[n++] = 0x100 | (p[1] | 0x20); p++; }
+                else if (*p == '^' && p[1]) { buf[n++] = 0x100 | (p[1] >= '[' && p[1] <= '_' ? p[1] : (p[1] | 0x20)); p++; }
                 else buf[n++] = (unsigned char)*p;
             }
             for (int i = 0; i < n; i++)

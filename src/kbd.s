@@ -54,6 +54,7 @@ kbd_poll:
         bsr     ipc_send
         moveq   #8,d2
         bsr     ipc_recv
+        move.b  d1,ipc_stat             ; (bits 4/5: serial data waiting)
         btst    #0,d1                   ; keyboard data or key held?
         beq     .nokey
         moveq   #IPC_RDKB,d1
@@ -75,7 +76,7 @@ kbd_poll:
         bsr     key_decode
         subq.w  #1,d6
         bne     .next
-        move.w  #25,kb_rep              ; 1 s to auto repeat (polls at 25 Hz)
+        move.w  kb_k1,kb_rep            ; 1 s to auto repeat (25 or 50 polls)
         bra     .ack
 .held   btst    #3,d7
         beq     .nokey
@@ -83,12 +84,15 @@ kbd_poll:
         beq     .ack
         subq.w  #1,kb_rep
         bne     .ack
-        move.w  #2,kb_rep               ; 12 chars/s
+        move.w  kb_k2,kb_rep            ; 12 chars/s
         move.w  kb_last,d0
         bsr     kb_queue
         bra     .ack
 .nokey  clr.w   kb_last
-.ack    move.b  #PC_INTRI,PC_INTR       ; clear the IPC interface interrupt
+.ack    tst.b   ser_nopen
+        beq.s   .ack2
+        bsr     ser_rx                  ; serial bytes from the IPC
+.ack2   move.b  #PC_INTRI,PC_INTR       ; clear the IPC interface interrupt
         rts
 
 ; ---- translate key d1 (keyrow 0..63) with modifiers d2, queue result

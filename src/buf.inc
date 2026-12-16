@@ -7,3 +7,4 @@ qlctx           rs.b    NQLDRV*QC_SIZE  ; QDOS disk contexts
 g_pts           rs.w    MAXPTS*2        ; GSX: PTSIN in device units
 g_tmp           rs.w    MAXPTS*2        ; GSX: generated polygons
 g_xs            rs.w    MAXPTS          ; GSX: scan line crossings
+serbuf         rs.b    2*SER_RXSZ      ; serial receive rings

@@ -89,6 +89,41 @@ disk images in this format. `tools/mkqldisk.py` creates QDOS disks.
   - ALT sets bit 7.
   - CAPS LOCK works.
 
+### Serial ports: SER1 and SER2
+
+The BIOS drives both RS-232 ports of the QL. Transmission goes through the
+ZX8302 (registers `$18002` and `$18022`, with CTS/DTR handshake) and reception
+through the IPC (8049), which buffers 23 bytes per port; the BIOS moves them
+into a 256 byte ring per port from the frame interrupt (50 Hz, every frame
+while a port is open). Format: 8 bits, no parity.
+
+| CP/M device | Port | BIOS functions |
+|-------------|------|----------------|
+| `AUX:` (RDR:/PUN:) | SER1 (default) | 6 AUXOUT, 7 AUXIN, 17 input status |
+| `LST:` (PRN:)     | SER2 (default) | 5 LIST, 15 status |
+
+`AUXIN` waits for a byte; CTRL+C at the console interrupts it returning ^Z.
+Speeds: 75, 300, 600, 1200, 2400, 4800, 9600 (default) and 19200 baud. At
+19200 the IPC (23 bytes) overflows unless the program reads often (BIOS 37,
+poll): up to 9600 is safe. **The receive speed is common to both ports** (an
+IPC limitation); the transmit speed is independent. If the peer holds the
+handshake for more than 2 s it is switched off for that port (until
+`SERCFG port baud HS`), so that the system does not hang with no cable.
+
+```
+A>SERCFG                      show the configuration
+A>SERCFG 1 4800               SER1 at 4800 baud (HS / NOHS: handshake)
+A>SERCFG AUX=2 LST=1          swap the ports of AUX: and LST:
+A>SERTERM                     dumb terminal console <-> AUX: (CTRL+] leaves)
+A>^P                          echo the console to LST: (SER2)
+```
+
+New BIOS functions (through BDOS 50): 32 configure a port (`d1` = 0/1,
+`d2` = baud, +$10000 no handshake, +$20000 handshake), 33 assign AUX/LST, 34
+status (bytes waiting in `d0.w`, $10000 ready to send, $20000 held up by the
+handshake, $40000 open), 35 empty the ring, 36 open/close the receiver, 37
+poll the IPC now, 38 read the configuration. The code is in `src/ser.s`.
+
 ### Graphics: GSX-68K
 
 The BIOS includes a resident GSX-68K: GDOS plus the driver for the QL screen
@@ -161,9 +196,9 @@ and derives a relocation table from the differences (`tools/reloc.py`),
 checking that it reproduces the other two images exactly.
 
 - With 256K of expansion or more, the TPA runs from $40000 to the system.
-- With less, it starts at the free internal RAM (≈$33C00).
-- Minimum: 128K + 64K of expansion (≈293K in total); with 320K the TPA is
-  73K. Tested up to 4MB (3800K of TPA).
+- With less, it starts at the free internal RAM (≈$34000).
+- Minimum: 128K + 64K of expansion (≈295K in total); with 320K the TPA is
+  72K. Tested up to 4MB (3800K of TPA).
 - If it does not fit, the loader returns to BASIC with *out of memory*
   without touching anything.
 
@@ -220,7 +255,8 @@ optionally, binutils-m68k for disassembly.
 errors enabled), not a general emulator. It emulates:
 
 - QL ROM and RAM.
-- ZX8302: frame interrupt, 65536 Hz bit and IPC link with keyboard.
+- ZX8302: frame interrupt, 65536 Hz bit, IPC link with keyboard and the two
+  serial ports (transmit, receive through the IPC, handshake).
 - Mode 4 screen: text OCR and PPM dump.
 - Trump Card RAM, and its WD1770 + drive latch with 720K images (including
   *write track*).
@@ -238,6 +274,8 @@ errors enabled), not a general emulator. It emulates:
   `flp1_boot` → LBYTES/CALL → CP/M.
 - A disk formatted and written **by the Trump Card's own ROM**, read from
   CP/M and copied byte for byte.
+- Serial ports: `SERCFG`, `SERTERM` (transmit through the ZX8302, receive
+  through the IPC), `LST:` on SER2 with CTRL+P and the handshake time-out.
 - Memory sizes, with the full boot (Minerva + Trump Card ROM): CP/M with 256K
   (back to BASIC), 320K, 1008K (ROM on top) and 4MB. The emulator's `ramtop K`
   command sets the RAM (20-bit bus up to 1MB, 24-bit above).
@@ -245,6 +283,10 @@ errors enabled), not a general emulator. It emulates:
 ## Pending / risks on real hardware
 
 - **It has not been tested on a real QL.**
+- **Serial ports untested on a real QL.** The hardware model comes from the
+  Minerva documentation and the IPC firmware, and was tested in `qlemu`
+  (extended with the serial ZX8302 and IPC) but not in sQLux, whose emulator
+  implements neither hardware transmission nor reception.
 - WD1770 read/write loop timing: I estimate about 24 µs per byte in the worst
   case, against the 32 µs available; the TC ROM uses an equivalent loop.
 - The beep (BEL) via the IPC is untested.

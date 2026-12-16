@@ -40,7 +40,8 @@
 NDRIVES         equ     4
 NQLDRV          equ     2               ; drives that can hold a QL disk (A,B)
 NTRKBUF         equ     4               ; track buffers (9 sectors each)
-NFUNC           equ     32
+NFUNC           equ     39
+SER_RXSZ        equ     256             ; serial receive ring (power of 2 <= 256)
 
 ; drive types
 DT_NONE         equ     0
@@ -61,6 +62,7 @@ _init:
 
         bsr     vec_init
         bsr     hw_init
+        bsr     ser_init
         bsr     con_init
         bsr     mem_check
 
@@ -198,8 +200,8 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_const-ftab            ; 2  console status
         dc.w    f_conin-ftab            ; 3  console input
         dc.w    f_conout-ftab           ; 4  console output
-        dc.w    f_nop-ftab              ; 5  list output
-        dc.w    f_nop-ftab              ; 6  auxiliary output
+        dc.w    f_list-ftab             ; 5  list output (SER2)
+        dc.w    f_auxout-ftab           ; 6  auxiliary output (SER1)
         dc.w    f_auxin-ftab            ; 7  auxiliary input
         dc.w    f_home-ftab             ; 8  home
         dc.w    f_seldsk-ftab           ; 9  select disk
@@ -210,7 +212,7 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_write-ftab            ; 14 write
         dc.w    f_listst-ftab           ; 15 list status
         dc.w    f_sectran-ftab          ; 16 sector translate
-        dc.w    f_nop-ftab              ; 17 -
+        dc.w    f_auxist-ftab           ; 17 QL: AUX input status
         dc.w    f_getseg-ftab           ; 18 memory region table
         dc.w    f_nop-ftab              ; 19 get IOBYTE
         dc.w    f_nop-ftab              ; 20 set IOBYTE
@@ -225,6 +227,13 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_info-ftab             ; 29 QL: BIOS info string -> d0
         dc.w    f_format-ftab           ; 30 QL: format drive d1 as CP/M
         dc.w    f_initdir-ftab          ; 31 QL: initialise CP/M directory d1
+        dc.w    f_sercfg-ftab           ; 32 QL: serial port d1 baud d2
+        dc.w    f_sermap-ftab           ; 33 QL: AUX port d1, LST port d2
+        dc.w    f_serstat-ftab          ; 34 QL: serial port status
+        dc.w    f_serflush-ftab         ; 35 QL: empty receive buffer
+        dc.w    f_seropen-ftab          ; 36 QL: open / close receiver
+        dc.w    f_serpoll-ftab          ; 37 QL: poll the IPC now
+        dc.w    f_serget-ftab           ; 38 QL: read the serial configuration
 
 f_nop:  moveq   #0,d0
         rts
@@ -243,10 +252,6 @@ f_info: move.l  #msg_banner,d0
 
 f_listst:
         moveq   #-1,d0
-        rts
-
-f_auxin:
-        moveq   #$1A,d0
         rts
 
 f_sectran:
@@ -317,6 +322,7 @@ int_level2:
 
         include "con.s"
         include "kbd.s"
+        include "ser.s"
         include "fd.s"
         include "disk.s"
         include "qlfs.s"
@@ -329,7 +335,8 @@ msg_banner:
         dc.b    $1A
         dc.b    "CP/M-68K 1.3 (c) 1982-1985 Digital Research",13,10
         dc.b    "Sinclair QL BIOS 0.2: Trump Card + QICT OS card, GSX-68K",13,10
-        dc.b    "Drives A:-D: = FLP1_-FLP4_, QL disks read only in A: B:",13,10,0
+        dc.b    "Drives A:-D: = FLP1_-FLP4_, QL disks read only in A: B:",13,10
+        dc.b    "AUX: = SER1, LST: = SER2 (9600 baud, see SERCFG)",13,10,0
 msg_tpa:        dc.b    "K TPA at $",0
 msg_crlf:       dc.b    13,10,0
 msg_noram:      dc.b    "BIOS: part of the TPA is not RAM!",13,10,0

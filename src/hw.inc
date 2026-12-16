@@ -6,8 +6,10 @@
 PC_CLOCK        equ     $18000          ; RTC, seconds (long)
 PC_TCTRL        equ     $18002          ; transmit control (write)
 PC_IPCWR        equ     $18003          ; IPC write  %000011x0 / %00001110
-PC_IPCRD        equ     $18020          ; IPC read: bit7 data, bit6 busy
+PC_IPCRD        equ     $18020          ; IPC read: bit7 data, bit6 busy, bit1 tx full,
+                                        ; bit4/5 SER1 DTR / SER2 CTS hold
 PC_MCTRL        equ     $18020          ; microdrive control (write)
+PC_TDATA        equ     $18022          ; transmit register (SER1/SER2, see PC_TCTRL)
 PC_INTR         equ     $18021          ; read: pending ints 4..0, bit5 = 32768 Hz
                                         ; write: 7..5 masks, 4..0 clear
 PC_INTRF        equ     $08             ; frame interrupt

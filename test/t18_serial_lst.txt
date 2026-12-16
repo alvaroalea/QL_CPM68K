@@ -1,0 +1,23 @@
+# LST: on SER2 (CTRL+P printer echo), baud rate per port, handshake time-out
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+type SERCFG 2 1200\n
+run 3000
+type ^p
+run 500
+type DIR\n
+run 4000
+expectser 2 @1200 DIR
+type ^p
+run 500
+serhold 2 1
+type ^p
+run 500
+type VER\n
+run 20000
+expectser 2 @1200 VER
+type SERCFG\n
+wait AUX: 5000
+run 500
+screen

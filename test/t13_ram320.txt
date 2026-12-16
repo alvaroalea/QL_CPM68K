@@ -7,6 +7,6 @@ reset
 run 5000
 key 57 0
 wait A> 40000
-expect K TPA at $033C00
+expect K TPA at $034000
 type DIR\n
 wait ED       68K 6000

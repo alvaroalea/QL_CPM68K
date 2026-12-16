@@ -1,0 +1,28 @@
+# SER1 / SER2: configuration, transmit (ZX8302) and receive (IPC) through SERTERM
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+type SERCFG\n
+wait SER2 9600 baud 5000
+run 1000
+expect SER1 9600 baud
+type SERCFG 1 4800 AUX=1 LST=2\n
+run 3000
+type SERCFG 2 1200\n
+run 3000
+type SERCFG\n
+wait SER2 1200 baud 5000
+run 1000
+expect SER1 4800 baud
+type SERTERM\n
+wait CTRL+] 5000
+type hello\n
+run 3000
+expectser 1 @4800 hello
+serin 1 pong from the line\n
+wait pong from the line 5000
+serin 1 second
+wait second 3000
+type ^]
+wait SERTERM: done 3000
+screen
