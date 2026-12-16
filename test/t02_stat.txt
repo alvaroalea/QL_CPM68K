@@ -1,0 +1,9 @@
+# run a DRI program from the QL disk; the drive is read only
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+type STAT A:*.*\n
+wait TOTAL: 15000
+run 2000
+expect A: RO, FREE SPACE:
+expect A:PIP     .68K

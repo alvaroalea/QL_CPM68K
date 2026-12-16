@@ -1,0 +1,9 @@
+# loader started like CALL from SuperBASIC, CP/M boots, QL disk directory
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+expect K TPA at $040000
+type DIR\n
+wait README   TXT 8000
+expect CPM68K   BIN
+expectcard 1

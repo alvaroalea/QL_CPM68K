@@ -1,0 +1,18 @@
+# disk change CP/M -> QL detected, writing to a QL disk refused, ^C
+disk 0 test/boot.img
+disk 1 test/cpm.img
+start 0xF0000
+wait A> 5000
+type DIR B:\n
+wait CPMDISK  PY 5000
+run 4000
+disk 1 test/boot.img
+type DIR B:\n
+wait README   TXT 6000
+type ERA B:README.TXT\n
+wait Disk change error on drive B 5000
+type ^c
+run 1000
+type B:\nDIR\n
+wait B>DIR 5000
+wait B: BOOT 5000

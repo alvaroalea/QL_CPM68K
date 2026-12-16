@@ -1,0 +1,15 @@
+# QLFMT on an unformatted disk, PIP everything from the QL disk
+disk 0 test/boot.img
+disk 1 test/blank.img
+start 0xF0000
+wait A> 5000
+type QLFMT B:\n
+wait (Y/N) 8000
+type Y
+wait done. 120000
+type PIP B:=A:*.*\n
+wait README.TXT 90000
+type STAT B:*.*\n
+wait B: RW, FREE SPACE: 20000
+expect B:README  .TXT
+save 1 test/out_b.img

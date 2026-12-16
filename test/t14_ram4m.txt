@@ -1,0 +1,11 @@
+# 4MB of RAM (24 bit bus): relocated near the top, TPA from $40000
+ramtop 4096
+tcrom TCROM
+disk 0 test/boot.img
+reset
+run 5000
+key 57 0
+wait A> 40000
+expect 3800K TPA at $040000
+type DIR\n
+wait ED       68K 6000

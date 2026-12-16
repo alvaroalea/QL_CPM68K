@@ -1,0 +1,27 @@
+# QDOS formats and writes a disk; CP/M reads it from B: and copies it to C:
+tcrom TCROM
+disk 0 test/noboot.img
+disk 1 test/blank2.img
+disk 2 test/cpm3.img
+reset
+run 5000
+key 57 0
+run 12000
+type format flp2_QLDATA\n
+run 50000
+type copy flp1_qlfmt_68k to flp2_tool_68k\n
+run 6000
+type open_new#3,flp2_big_txt:for i=1 to 600:print#3,"line ";i;" of a QDOS file":end for i:close#3\n
+run 60000
+type delete flp2_tool_68k\n
+run 4000
+type copy flp1_qlfmt_68k to flp2_again_68k\n
+run 6000
+disk 0 test/boot.img
+type lrun flp1_boot\n
+wait A> 40000
+type PIP C:=B:*.*\n
+wait BIG.TXT 30000
+type DIR C:\n
+wait C: AGAIN 30000
+save 2 test/out_c.img

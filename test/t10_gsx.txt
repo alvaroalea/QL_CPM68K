@@ -1,0 +1,14 @@
+# GSX-68K demo: draws everything, then the locator; ENTER marks, ESC ends
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+type GSXDEMO\n
+run 20000
+expect Cursor keys move, ENTER marks, ESC ends
+ppm test/gsx1.ppm
+type \n
+run 1000
+type \e
+run 3000
+wait A> 5000
+expect A>

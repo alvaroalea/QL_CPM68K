@@ -1,0 +1,10 @@
+# 128K + 128K of RAM: too little for CP/M (the system must be in expansion
+# RAM): the loader goes back to BASIC ("out of memory"), card untouched
+ramtop 256
+tcrom TCROM
+disk 0 test/boot.img
+reset
+run 5000
+key 57 0
+run 30000
+expectcard 0

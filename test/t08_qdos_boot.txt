@@ -1,0 +1,10 @@
+# full path: Minerva + Trump Card ROM, autoboot flp1_boot, LBYTES + CALL
+tcrom TCROM
+disk 0 test/boot.img
+reset
+run 5000
+key 57 0
+wait A> 40000
+expectcard 1
+type DIR\n
+wait ED       68K 6000

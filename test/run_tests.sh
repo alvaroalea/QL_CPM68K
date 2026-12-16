@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds the disk images and runs every test script in the emulator.
+# usage: test/run_tests.sh   (from the cpm68k directory, after tools/build.py)
+set -e
+cd "$(dirname "$0")/.."
+ROM=${QLROM:-$HOME/kicad/QL_Ordago/ref/Minerva_1.98a1.bin}
+TCROM=${TCROM:-$HOME/kicad/QL_Ordago/ref/trumpcard_versions/tc219_src/tc219_bin}
+make -s -C emu
+python3 tools/mkdist.py test/boot.img >/dev/null
+python3 tools/mkqldisk.py test/noboot.img DATA build/qlfmt.68k=qlfmt_68k >/dev/null
+python3 tools/cpmdisk.py new test/cpm.img tools/cpmdisk.py
+python3 tools/cpmdisk.py new test/cpm3.img
+for b in blank blank2; do rm -f test/$b.img; truncate -s 737280 test/$b.img; done
+fail=0
+for t in test/t*.txt; do
+    sed "s|TCROM|$TCROM|" "$t" > test/.script
+    if ./emu/qlemu "$ROM" build/cpm68k_bin test/.script > "${t%.txt}.log" 2>&1 \
+       && grep -q 'RESULT: OK' "${t%.txt}.log"; then
+        echo "PASS $t"
+    else
+        echo "FAIL $t (see ${t%.txt}.log)"; fail=1
+    fi
+done
+# check the copied data byte by byte
+python3 test/check_files.py || fail=1
+exit $fail

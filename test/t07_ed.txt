@@ -1,0 +1,19 @@
+# ED writes a new file on a CP/M disk, keyboard symbols
+disk 0 test/boot.img
+disk 1 test/cpm.img
+start 0xF0000
+wait A> 5000
+type ED B:HELLO.TXT\n
+wait NEW FILE 8000
+type i\n
+type Hello, QL! (CP/M-68K) "quotes" a+b=c; x_y [ok] {br} |pipe| ~tilde @at #hash $cash %pc &and *star\n
+type second line 0123456789\n
+run 12000
+type ^z
+run 1000
+type e\n
+run 8000
+type TYPE B:HELLO.TXT\n
+wait second line 0123456789 8000
+expect |pipe| ~tilde @at #hash
+save 1 test/out_ed.img

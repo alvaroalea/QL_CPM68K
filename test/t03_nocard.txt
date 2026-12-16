@@ -1,0 +1,7 @@
+# no OS card: the loader must return to BASIC with "not found"
+nocard
+disk 0 test/boot.img
+start 0xF0000
+run 500
+expectcard 0
+expectret -7

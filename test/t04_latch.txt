@@ -1,0 +1,6 @@
+# OS card modified to latch instead of toggle
+latch
+disk 0 test/boot.img
+start 0xF0000
+wait A> 5000
+expectcard 1
