@@ -306,6 +306,34 @@ de dirección activos), no un emulador general. Emula:
   como si enclava hasta el reset.
 - Discos QL de alta densidad (QL5B) y subdirectorios: no soportados.
 
+### Pendiente: puertos serie
+- Probar SER1/SER2 en un QL real (transmisión, recepción, handshake, BEL).
+- Recepción a 19200 baudios: el IPC solo guarda 23 bytes; hace falta atender
+  la interrupción de interfaz del IPC (Hermes/Minerva) en vez de sondear a 50 Hz.
+- Paridad y bits de parada configurables (ahora 8N fijo).
+- Velocidad de recepción distinta por puerto (el IPC solo tiene una).
+- Asignar `AUX:`/`LST:` con el IOBYTE de CP/M (BIOS 19/20) y soportar `PIP AUX:`.
+- Con puerto serie, retomar Kermit (`extras/kermit/`) y probarlo.
+- `SERTERM` hace espera activa y no convierte CR/LF.
+
+### Pendiente: discos de utilidades
+- Un intérprete de BASIC: enlazar y ejecutar el compilador CBASIC (`CB68`) o
+  encontrar otro BASIC para CP/M-68K con licencia clara.
+- Forth F83: regenerarlo con su metacompilador para una dirección de TPA válida
+  (`extras/f83/`).
+- Más juegos (hangman, backgammon, quiz de Unix V7; los de CP/M-80 no sirven).
+- La semilla aleatoria de los juegos depende de `time()`: comprobar que el reloj
+  del BIOS avanza.
+- Un compresor con más historial que el `LZSS` propio (LZ77 de Kevin Boone no
+  compila con Alcyon).
+
+### Pendiente: proyecto
+- Subir a GitHub (`git push` a `alvaroalea/QL_CPM68K`): hay commits locales.
+- Añadir un fichero `LICENSE` (QL_FS tiene uno).
+- Decir en el README dónde poner las ROM para `make` y `make test`
+  (`QLROM` y `TCROM`, por defecto en `~/kicad/QL_Ordago/ref/`).
+- Probar el conjunto en sQLux (rama `devel`) y en un QL real.
+
 ## Origen de los fuentes
 
 - CP/M-68K 1.3 (binarios CCP+BDOS y librerías, `dri/68kv1_3.zip`): distribución

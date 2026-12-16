@@ -297,6 +297,33 @@ errors enabled), not a general emulator. It emulates:
   loader works whether $3FE toggles (original board) or latches until reset.
 - High-density QL disks (QL5B) and subdirectories: not supported.
 
+### Pending: serial ports
+- Test SER1/SER2 on a real QL (transmit, receive, handshake, BEL).
+- Receive at 19200 baud: the IPC only keeps 23 bytes; the IPC interface
+  interrupt (Hermes/Minerva) should be serviced instead of polling at 50 Hz.
+- Configurable parity and stop bits (now fixed 8N).
+- A different receive speed per port (the IPC has only one).
+- Assign `AUX:`/`LST:` through CP/M's IOBYTE (BIOS 19/20) and support `PIP AUX:`.
+- With a serial port, take up Kermit (`extras/kermit/`) again and test it.
+- `SERTERM` busy-waits and does not convert CR/LF.
+
+### Pending: utility disks
+- A BASIC interpreter: link and run the CBASIC compiler (`CB68`) or find
+  another BASIC for CP/M-68K with a clear licence.
+- F83 Forth: regenerate it with its metacompiler for a valid TPA address
+  (`extras/f83/`).
+- More games (Unix V7 hangman, backgammon, quiz; CP/M-80 ones are useless).
+- The games' random seed depends on `time()`: check that the BIOS clock runs.
+- A compressor with more history than our own `LZSS` (Kevin Boone's LZ77 does
+  not build with Alcyon).
+
+### Pending: project
+- Push to GitHub (`git push` to `alvaroalea/QL_CPM68K`): there are local commits.
+- Add a `LICENSE` file (QL_FS has one).
+- Say in the README where to put the ROMs for `make` and `make test`
+  (`QLROM` and `TCROM`, by default in `~/kicad/QL_Ordago/ref/`).
+- Test everything in sQLux (`devel` branch) and on a real QL.
+
 ## Source references
 
 - CP/M-68K 1.3 (CCP+BDOS binaries and libraries, `dri/68kv1_3.zip`): Digital
