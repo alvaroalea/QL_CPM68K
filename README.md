@@ -176,6 +176,12 @@ debe servir un byte cada 32 µs con las interrupciones desactivadas, y la RAM
 interna, frenada por la contención de vídeo del ZX8301, es demasiado lenta.
 Por eso el sistema siempre se coloca en RAM de expansión.
 
+## Discos de utilidades
+
+En [`disks/`](disks/README.md) hay discos con un **compilador de C** (Alcyon,
+de DRI), **juegos** (Unix V7), el editor **MicroEMACS**, un compresor **LZSS**
+y el compilador CBASIC. `make disks` genera las imágenes en `build/disks/`.
+
 ## Cómo está hecho
 
 - `dri/CPMLIB`, `dri/CLIB`: CCP+BDOS y librería C **originales** de la

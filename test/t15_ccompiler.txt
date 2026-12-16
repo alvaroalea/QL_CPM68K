@@ -1,0 +1,20 @@
+# C compiler disks 01/02: compile, assemble, link and run HELLO.C
+disk 0 test/boot.img
+disk 1 test/d01.img
+disk 2 test/d02.img
+start 0xF0000
+wait A> 5000
+type C:\n
+run 3000
+type B:CP68 -I C: HELLO.C HELLO.I\n
+run 30000
+type B:C068 HELLO.I HELLO.1 HELLO.2 HELLO.3 -F\n
+run 60000
+type B:C168 HELLO.1 HELLO.2 HELLO.S\n
+run 60000
+type B:AS68 -L -U -S B: HELLO.S\n
+run 60000
+type B:LO68 -R -U_NOFLOAT -O HELLO.68K S.O HELLO.O CLIB\n
+run 60000
+type HELLO\n
+wait Hello from Alcyon C 20000

@@ -172,6 +172,12 @@ must deliver one byte every 32 µs with interrupts disabled, and the internal
 RAM, slowed by the ZX8301's video contention, is too slow. That is why the
 system is always placed in expansion RAM.
 
+## Utility disks
+
+[`disks/`](disks/README.en.md) holds disks with a **C compiler** (Alcyon, from
+DRI), **games** (Unix V7), the **MicroEMACS** editor, an **LZSS** compressor
+and the CBASIC compiler. `make disks` builds the images into `build/disks/`.
+
 ## How it is built
 
 - `dri/CPMLIB`, `dri/CLIB`: **original** CCP+BDOS and C library from the

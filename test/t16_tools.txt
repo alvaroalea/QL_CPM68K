@@ -1,0 +1,18 @@
+# disk 04: MicroEMACS (ME) edits a file and LZSS compresses and expands it
+disk 0 test/boot.img
+disk 2 test/d04.img
+start 0xF0000
+wait A> 5000
+type C:\n
+run 3000
+type ME CB68.DOC\n
+wait MicroEMACS 20000
+type ^x^c
+wait C> 10000
+type LZSS E CB68.DOC CB68.LZ\n
+run 400000
+type LZSS D CB68.LZ CB68.OUT\n
+run 400000
+type DIR\n
+wait CB68     OUT 10000
+save 2 test/out_d04.img

@@ -10,6 +10,10 @@ python3 tools/mkdist.py test/boot.img >/dev/null
 python3 tools/mkqldisk.py test/noboot.img DATA build/qlfmt.68k=qlfmt_68k >/dev/null
 python3 tools/cpmdisk.py new test/cpm.img tools/cpmdisk.py
 python3 tools/cpmdisk.py new test/cpm3.img
+python3 tools/mkdisks.py >/dev/null
+for d in 01-c-compiler-1:d01 02-c-compiler-2:d02 04-basic-forth-tools:d04; do
+    cp build/disks/${d%%:*}.img test/${d##*:}.img
+done
 for b in blank blank2; do rm -f test/$b.img; truncate -s 737280 test/$b.img; done
 fail=0
 for t in test/t*.txt; do

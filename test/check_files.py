@@ -27,6 +27,7 @@ def dri(name):
     return open(os.path.join(ROOT, 'dri', 'bin', name), 'rb').read()
 
 
+same('out_d04.img', 'CB68.OUT', open(os.path.join(ROOT, 'disks', '04-basic-forth-tools', 'CB68.DOC'), 'rb').read())
 same('out_b.img', 'PIP.68K', dri('PIP.REL'))
 same('out_b.img', 'ED.68K', dri('ED.REL'))
 same('out_b.img', 'README.TXT', dri('README.TXT'))

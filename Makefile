@@ -6,6 +6,10 @@ QLROM ?= $(HOME)/kicad/QL_Ordago/ref/Minerva_1.98a1.bin
 all:
 	python3 tools/build.py --rom $(QLROM)
 
+.PHONY: disks
+disks:
+	python3 tools/mkdisks.py
+
 test: all
 	QLROM=$(QLROM) sh test/run_tests.sh
 
