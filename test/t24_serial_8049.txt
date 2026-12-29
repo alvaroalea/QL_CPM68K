@@ -1,0 +1,61 @@
+# An 8049 IPC: one clock for everything (the ZX8302's), one receiver
+disk 0 test/boot.img
+disk 1 test/serial.img
+start 0xF0000
+wait A> 5000
+type B:\n
+run 1500
+# only listening at another speed than SER1: the clock must follow
+type A:SERCFG 2 1200\n
+wait both ports work at the speed of that port 6000
+serrate 2 1200
+type SERBOTH 2\n
+wait SERBOTH: open 6000
+serseq 2 100
+run 3000
+type \n
+wait SER2 100 bytes, errors: 0 end 5000
+# the other port sends meanwhile, at its own speed of 9600: it must not
+# disturb the clock
+type SERBOTH 2E\n
+run 3000
+serseq 2 100
+run 6000
+expectser 1 @1200 ....................
+type \n
+run 3000
+expect SER2 100 bytes, errors: 0 end
+# the warm start closed the port: SER1 sends at its own speed again
+type A:SERCFG LST=1\n
+run 5000
+type ^p
+run 500
+type VER\n
+run 3000
+expectser 1 @9600 VER
+type ^p
+run 500
+# both at the same speed, with handshake: they take turns, nothing is lost
+type A:SERCFG 2 9600\n
+run 5000
+serrate 1 9600
+serrate 2 9600
+type SERBOTH\n
+run 3000
+serseq 1 2000
+serseq 2 2000
+run 8000
+type \n
+wait SER1 2000 bytes, errors: 0 end 5000
+run 500
+expect SER2 2000 bytes, errors: 0 end
+# nobody reads: the peer is stopped, and everything arrives in the end
+type SERBOTH 1W\n
+run 3000
+serseq 1 1500
+run 4000
+type x
+run 4000
+type \n
+wait SER1 1500 bytes, errors: 0 end 5000
+screen

@@ -1,0 +1,30 @@
+# write errors: reported, retried for real, and never forgotten in silence
+disk 0 test/boot.img
+disk 2 test/cpm3.img
+start 0xF0000
+wait A> 5000
+badsec 2 19
+type PIP C:=README.TXT\n
+wait error 30000
+screen
+# the disk works again: Retry must write what failed
+badsec 2 -1
+type R
+run 3000
+type \n
+run 15000
+screen
+type DIR C:\n
+wait README   TXT 5000
+save 2 test/out_err.img
+# abort: the lost data are announced
+badsec 2 80
+type PIP C:PIP2.68K=PIP.68K\n
+run 30000
+expect error on drive C
+type A
+run 2000
+type \n
+run 6000
+expect DATA LOST
+screen

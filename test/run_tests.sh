@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 # Builds the disk images and runs every test script in the emulator.
 # usage: test/run_tests.sh   (from the cpm68k directory, after tools/build.py)
 set -e
@@ -10,11 +12,16 @@ python3 tools/mkdist.py test/boot.img >/dev/null
 python3 tools/mkqldisk.py test/noboot.img DATA build/qlfmt.68k=qlfmt_68k >/dev/null
 python3 tools/cpmdisk.py new test/cpm.img tools/cpmdisk.py
 python3 tools/cpmdisk.py new test/cpm3.img
+python3 tools/cpmdisk.py new test/tools.img build/bin/*.68K build/setup.dat
 python3 tools/mkdisks.py >/dev/null
 for d in 01-c-compiler-1:d01 02-c-compiler-2:d02 04-basic-forth-tools:d04; do
     cp build/disks/${d%%:*}.img test/${d##*:}.img
 done
 for b in blank blank2; do rm -f test/$b.img; truncate -s 737280 test/$b.img; done
+python3 test/kermit_files.py
+python3 tools/cpmdisk.py new test/kermit.img build/kermit/in/BIN.DAT
+"${VASM:-vasmm68k_mot}" -quiet -m68000 -Fbin -o build/SERBOTH.68K test/serboth.s
+python3 tools/cpmdisk.py new test/serial.img build/SERBOTH.68K
 fail=0
 for t in test/t*.txt; do
     sed "s|TCROM|$TCROM|" "$t" > test/.script

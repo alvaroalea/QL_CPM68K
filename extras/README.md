@@ -8,6 +8,8 @@ Programas que se descargaron pero **no funcionan todavía** en este sistema.
   file header*. `HUFFMAN.BLK` / `EXPAND68.BLK` son el compresor Huffman
   escrito en Forth. Para usarlo habría que regenerar el núcleo con
   `META68.BLK` en otra dirección. Origen: [`forth68k.zip`](http://cpm.retropc.se/cpm/download/forth68k.zip).
-- `kermit/` – Kermit para CP/M-68K (Columbia University, uso no comercial).
-  Arranca, pero la BIOS de este port no tiene puerto serie.
+- `kermit/` – Kermit 0.02 para CP/M-68K (Columbia University, uso no
+  comercial). Arranca, pero elige el puerto con el IOBYTE, no tiene límites de
+  tiempo y desborda algún búfer. Lo sustituye uno propio, `KERMIT.68K`,
+  que está en el disco de arranque (`src/c/KERMIT.C`).
   Origen: [`kermit68.zip`](http://cpm.retropc.se/cpm/download/kermit68.zip).

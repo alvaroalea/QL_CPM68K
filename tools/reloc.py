@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 reloc.py - relocation table for a system image, found by building it at
 three different base addresses.

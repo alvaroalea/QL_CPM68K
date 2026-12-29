@@ -1,0 +1,13 @@
+# the settings saved by t20 are used by QDOS LBYTES + CALL
+tcrom TCROM
+disk 0 test/out_setup.img
+
+reset
+run 5000
+key 57 0
+wait A> 40000
+type SETUP\n
+wait Quit 8000
+expect SPANISH
+expect NIGHT
+screen

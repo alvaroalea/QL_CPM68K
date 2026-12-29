@@ -1,9 +1,13 @@
 # Disco 01 – Compilador C (1/2): los pasos del compilador
 
 Compilador **Alcyon C** de Digital Research, tal como viene en la distribución
-binaria de CP/M-68K 1.3 (`dri/68kv1_3.zip`, discos 2, 3, 4 y 5).
+binaria de CP/M-68K 1.3 (`dri/68kv1_3.zip`).
 
-| Fichero | Origen (disco DRI) | Función |
+El compilador completo son **dos discos**: este y el 02. Los nombres `DISK2` a
+`DISK5` de la tabla son los disquetes originales de Digital Research, que repartió
+CP/M-68K en nueve; solo indican de dónde sale cada fichero.
+
+| Fichero | Origen (disquete original de DRI) | Función |
 |---------|--------------------|---------|
 | `CP68.68K`  | DISK4 `CP68.REL` | preprocesador C |
 | `C068.68K`  | DISK5 `C068.REL` | parser (1.ª pasada) |

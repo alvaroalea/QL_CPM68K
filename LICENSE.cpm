@@ -1,0 +1,13 @@
+CP/M-68K, (c) Digital Research. License of July 7, 2022, by the owner of CP/M,
+as published in http://www.cpm.z80.de/license.html (it replaces the one that
+Lineo, Inc. gave in 2001):
+
+  Let this paragraph represent a right to use, distribute, modify, enhance, and
+  otherwise make available in a nonexclusive manner CP/M and its derivatives.
+  This right comes from the company, DRDOS, Inc.'s purchase of Digital Research,
+  the company and all assets, dating back to the mid-1990's. DRDOS, Inc. and I,
+  Bryan Sparks, President of DRDOS, Inc. as its representative, is the owner of
+  CP/M and the successor in interest of Digital Research assets.
+
+In this repository it covers the files of Digital Research: dri/ and the C
+compiler, linkers, libraries and CBASIC of disks/01, disks/02 and disks/04.

@@ -12,4 +12,4 @@
 | `CLINK.SUB`, `CLINKE.SUB`, `CLINKF.SUB` | scripts de enlace originales de DRI (referencia) |
 | `HELLO.C` | programa de prueba |
 
-Origen: discos 3, 4 y 6 de `dri/68kv1_3.zip`. Ver [`../README.md`](../README.md).
+Origen: disquetes originales 3, 4 y 6 de Digital Research (`dri/68kv1_3.zip`). Ver [`../README.md`](../README.md).

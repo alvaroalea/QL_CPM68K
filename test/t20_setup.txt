@@ -1,0 +1,97 @@
+# SETUP: national keyboards, dead keys, Greek, colours; saved in cpm68k_bin
+disk 0 test/boot.img
+disk 1 test/boot.img
+disk 2 test/tools.img
+start 0xF0000
+wait A> 5000
+expectcol 490 252 0
+type C:\n
+run 1000
+type SETUP\n
+wait Quit 8000
+type k
+run 2000
+type e
+run 2000
+expect SPANISH
+type t
+run 500
+# ñ Ñ, acute a, acute E, grave e, acute + s, acute + space, ¿, CAPS ñ
+key 39 0
+key 39 4
+key 32 0
+key 28 0
+key 32 0
+key 12 4
+key 40 0
+key 12 0
+key 32 0
+key 35 0
+key 32 0
+key 54 0
+key 9 4
+key 33 0
+key 39 0
+key 33 0
+run 3000
+expect ñÑáÉè's'¿Ñ
+key 48 0
+run 500
+# French: dead ^ and " ; AZERTY
+type k
+run 1500
+key 30 0
+run 1500
+expect FRENCH
+key 14 0
+run 500
+key 45 0
+key 12 0
+key 45 4
+key 12 0
+key 11 0
+run 1500
+expect êëa
+key 48 0
+run 500
+# Greek
+type k
+run 1500
+key 24 0
+run 1500
+expect GREEK
+type t
+run 500
+key 33 2
+key 28 0
+key 47 0
+key 28 0
+key 28 4
+key 58 0
+key 33 2
+key 28 0
+run 1500
+expect αάA5a
+key 48 0
+run 500
+key 43 0
+run 1500
+expect NIGHT
+expectcol 490 252 0
+key 43 0
+run 1500
+expect DAY
+expectcol 490 252 3
+key 11 0
+run 3000
+type SETUP SPANISH NIGHT SAVE\n
+run 15000
+screen
+type QDOSDIR CPM\n
+run 5000
+expect cpm68k_bin
+save 0 test/out_setup.img
+type SETUP TURKISH\n
+run 5000
+expect GERMAN FRENCH
+screen

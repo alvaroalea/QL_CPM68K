@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; buf.inc - big BIOS buffers in the QL internal RAM ($28000-$3FFFF)
 trkbuf          rs.b    NTRKBUF*TB_SIZE ; track buffers (also format image)
 fmt_sector      rs.b    512

@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; bios.s - CP/M-68K 1.3 BIOS for the Sinclair QL
 ;          with Miracle Trump Card (768K RAM + WD1770 floppy controller)
@@ -40,7 +42,7 @@
 NDRIVES         equ     4
 NQLDRV          equ     2               ; drives that can hold a QL disk (A,B)
 NTRKBUF         equ     4               ; track buffers (9 sectors each)
-NFUNC           equ     39
+NFUNC           equ     42
 SER_RXSZ        equ     256             ; serial receive ring (power of 2 <= 256)
 
 ; drive types
@@ -214,8 +216,8 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_sectran-ftab          ; 16 sector translate
         dc.w    f_auxist-ftab           ; 17 QL: AUX input status
         dc.w    f_getseg-ftab           ; 18 memory region table
-        dc.w    f_nop-ftab              ; 19 get IOBYTE
-        dc.w    f_nop-ftab              ; 20 set IOBYTE
+        dc.w    f_getiob-ftab           ; 19 get IOBYTE (only stored)
+        dc.w    f_setiob-ftab           ; 20 set IOBYTE
         dc.w    f_flush-ftab            ; 21 flush buffers
         dc.w    f_setexc-ftab           ; 22 set exception vector
         dc.w    f_nop-ftab              ; 23
@@ -234,13 +236,18 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_seropen-ftab          ; 36 QL: open / close receiver
         dc.w    f_serpoll-ftab          ; 37 QL: poll the IPC now
         dc.w    f_serget-ftab           ; 38 QL: read the serial configuration
+        dc.w    f_rawio-ftab            ; 39 QL: read / write disk sectors
+        dc.w    f_cfgadr-ftab           ; 40 QL: address of the configuration
+        dc.w    f_cfgset-ftab           ; 41 QL: the configuration has changed
 
 f_nop:  moveq   #0,d0
         rts
 
 f_wboot:
-        bsr     flush_all
+        bsr     flush_final
+        clr.w   ser_drop
         move.w  #$2000,sr
+        bsr     ser_closeall
         jmp     _ccp                    ; resets the stack itself
 
 f_getseg:
@@ -250,8 +257,30 @@ f_getseg:
 f_info: move.l  #msg_banner,d0
         rts
 
-f_listst:
-        moveq   #-1,d0
+f_getiob:
+        moveq   #0,d0
+        move.w  iobyte,d0
+        rts
+f_setiob:
+        move.w  d1,iobyte
+        rts
+
+; ---- BIOS 40: address of the configuration block (cfg.inc)
+f_cfgadr:
+        move.l  #cfg_block,d0
+        rts
+; ---- BIOS 41: put a changed block to work. The screen is cleared if d1 = 1
+f_cfgset:
+        move.w  d1,-(sp)
+        clr.b   kb_alt
+        clr.b   kb_dead
+        bsr     set_colours
+        bsr     ser_newcfg
+        tst.w   (sp)+
+        beq.s   .x
+        bsr     cursor_off
+        bsr     cls
+.x      moveq   #0,d0
         rts
 
 f_sectran:
@@ -333,12 +362,16 @@ int_level2:
 ; =============================================================================
 msg_banner:
         dc.b    $1A
-        dc.b    "CP/M-68K 1.3 (c) 1982-1985 Digital Research",13,10
-        dc.b    "Sinclair QL BIOS 0.2: Trump Card + QICT OS card, GSX-68K",13,10
+        dc.b    27,")CP/M-68K 1.3",27,"( (c) 1982-1985 Digital Research",13,10
+        dc.b    "Sinclair QL BIOS 0.3: Trump Card + QICT OS card, GSX-68K",13,10
         dc.b    "Drives A:-D: = FLP1_-FLP4_, QL disks read only in A: B:",13,10
-        dc.b    "AUX: = SER1, LST: = SER2 (9600 baud, see SERCFG)",13,10,0
+        dc.b    "Keyboard, colours, serial ports AUX: and LST: -> SETUP",13,10,0
 msg_tpa:        dc.b    "K TPA at $",0
 msg_crlf:       dc.b    13,10,0
+msg_werr:       dc.b    13,10,"BIOS: disk write error. The data are still in memory and will be"
+                dc.b    13,10,"      written later: do not change the disk.",13,10,0
+msg_lost:       dc.b    13,10,"BIOS: WRITE ERROR ON DRIVE ",0
+msg_lost2:      dc.b    ": DATA LOST, the last file written is damaged",7,13,10,0
 msg_noram:      dc.b    "BIOS: part of the TPA is not RAM!",13,10,0
 msg_unexp:      dc.b    13,10,"BIOS: unexpected exception at $",0
         even
@@ -346,6 +379,7 @@ msg_unexp:      dc.b    13,10,"BIOS: unexpected exception at $",0
 layout: dc.l    SYS_END,BUF_END,TPA_LOW ; (for the symbol table)
 font:   incbin  "font.bin"              ; QL ROM font, chars $1F-$7F, 9 bytes
         even
+        include "cfg.inc"
 
 code_end:
 

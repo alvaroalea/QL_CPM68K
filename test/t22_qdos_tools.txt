@@ -1,0 +1,33 @@
+# QDOSDIR, QDOSREAD, QDOSWRIT: a QDOS disk used from CP/M
+disk 0 test/boot.img
+disk 1 test/noboot.img
+disk 2 test/tools.img
+start 0xF0000
+wait A> 5000
+type C:\n
+run 1000
+type QDOSDIR\n
+run 6000
+expect cpm68k_bin
+type QDOSREAD A:cpm68k_bin C:SYS.BIN\n
+run 20000
+type QDOSWRIT SYS.BIN B:sys_bin\n
+run 20000
+type QDOSWRIT SETUP.68K B:\n
+run 20000
+type QDOSDIR -L B:\n
+run 6000
+screen
+expect sys_bin
+expect qlfmt_68k
+type QDOSREAD B:sys_bin C:BACK.BIN\n
+run 20000
+type QDOSREAD B:qlfmt_68k C:FMT.BIN\n
+run 20000
+type QDOSREAD B:nofile\n
+run 6000
+screen
+type STAT\n
+run 2000
+save 1 test/out_qdos.img
+save 2 test/out_qtools.img

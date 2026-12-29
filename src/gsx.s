@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; gsx.s - GSX-68K: Digital Research Graphics System Extension for CP/M-68K
 ;         resident GDOS + QL screen driver (512 x 256, 4 colours, mode 4)
@@ -270,6 +272,7 @@ v_opnwk:
 v_clswk:
         clr.b   g_open
         bsr     gclear
+        bsr     cls                     ; in the colours of the console
         clr.w   cur_x
         clr.w   cur_y
         rts
@@ -277,7 +280,7 @@ v_clswk:
 v_clrwk:
 gclear: bsr     cursor_off
         clr.b   g_gcur
-        bra     cls
+        bra     cls_black
 
 ; ---- escapes (contrl[5])
 v_escape:
@@ -378,6 +381,7 @@ esc_codes:
 
 v_clswk_text:
         bsr     gclear
+        bsr     cls
         clr.w   cur_x
         clr.w   cur_y
         rts

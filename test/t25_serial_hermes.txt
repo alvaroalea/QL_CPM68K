@@ -1,0 +1,44 @@
+# A Hermes IPC: found by the BIOS, a receive speed per port, both at once
+hermes
+disk 0 test/boot.img
+disk 1 test/serial.img
+start 0xF0000
+wait A> 5000
+type B:\n
+run 1500
+type A:SERCFG 2 1200\n
+run 5000
+expect SER2 1200 baud
+expectnot speed of that port
+serrate 1 9600
+serrate 2 1200 nohs
+type SERBOTH\n
+wait SERBOTH: open 6000
+serseq 1 2000
+serseq 2 300
+run 8000
+type \n
+wait SER1 2000 bytes, errors: 0 end 5000
+run 500
+expect SER2 300 bytes, errors: 0 end
+# sending at 9600 on SER1 while SER2 receives at 1200
+type SERBOTH 2E\n
+run 3000
+serseq 2 100
+run 6000
+expectser 1 @9600 ....................
+type \n
+wait SER2 100 bytes, errors: 0 end 5000
+# 19200 with handshake: more than 50 polls a second can take
+type A:SERCFG 1 19200\n
+run 5000
+serrate 1 19200
+type SERBOTH 1W\n
+run 3000
+serseq 1 3000
+run 2000
+type x
+run 6000
+type \n
+wait SER1 3000 bytes, errors: 0 end 5000
+screen

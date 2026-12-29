@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; disk.s - CP/M disk functions, track buffer cache, WD1770 driver
 ;
@@ -83,7 +85,8 @@ f_read: st      fd_busy
         bne.s   .cpm
         bsr     ql_read
         bra.s   .x
-.cpm    bsr     cpm_lba                 ; d1 = lba, d2 = byte offset
+.cpm    moveq   #-1,d6                  ; (reading)
+        bsr     cpm_lba                 ; d1 = lba, d2 = byte offset
         bne.s   .x
         move.w  d7,d0
         bsr     get_sector
@@ -158,6 +161,7 @@ copy128:
 ; CP/M record -> d1 = lba, d2 = offset in sector; d0/Z = 0 ok, 1 bad
 ; Reading the first directory record after the drive has been idle for 2 s
 ; drops its buffers, so a changed disk is noticed by the BDOS checksums.
+; d6.w < 0 = reading (a write retried after a long wait must not do it).
 cpm_lba:
         move.w  sel_trk,d1
         cmp.w   #CPM_TRACKS,d1
@@ -169,6 +173,8 @@ cpm_lba:
         add.w   d2,d1
         cmp.w   #CPM_DIRREC,d1
         bne.s   .nodir
+        tst.w   d6
+        bpl.s   .nodir
         move.w  d1,-(sp)
         bsr     check_idle
         move.w  (sp)+,d1
@@ -263,6 +269,70 @@ login:
         bra     disk_done
 
 ; =============================================================================
+; BIOS 39: sectors of any disk by number, for the QDOS disk utilities.
+; d1.l = parameter block:  0 function.w  2 drive.w  4 sector.w (lba 0-1439)
+;   6 buffer.l   functions: 0 read, 1 write (stays in the track buffers),
+;   2 write back, 3 write back and forget the disk (it may have changed;
+;   the drive is logged in again), 4 = 0 if the drive holds a QL disk
+; d0 = 0 ok, 1 error, -1 bad parameter
+; =============================================================================
+f_rawio:
+        move.l  d1,a2
+        move.w  2(a2),d7
+        cmp.w   #NDRIVES,d7
+        bhs     fmt_bad
+        move.w  (a2),d6
+        cmp.w   #4,d6
+        bhi     fmt_bad
+        st      fd_busy
+        cmp.w   #2,d6
+        blo.s   .rw
+        beq.s   .fl
+        move.w  d7,d0
+        cmp.w   #3,d6
+        beq.s   .drop
+        moveq   #0,d1                   ; 4: a QL disk?
+        bsr     get_sector
+        bne.s   .err
+        cmp.l   #'QL5A',(a0)
+        bne.s   .err
+        bra.s   .ok
+.drop   bsr     drop_drive
+        lea     drv_type,a0
+        clr.b   0(a0,d7.w)
+        bra.s   .res
+.fl     move.w  d7,d0
+        bsr     flush_drive
+.res    tst.l   d0
+        bne.s   .err
+.ok     moveq   #0,d0
+.fin    move.w  #MOTOR_TICKS,motor_timer
+        clr.b   fd_busy
+        rts
+.err    moveq   #1,d0
+        bra.s   .fin
+.rw     moveq   #0,d1
+        move.w  4(a2),d1
+        cmp.w   #1440,d1
+        bhs.s   .err
+        move.w  d7,d0
+        bsr     get_sector
+        bne.s   .err
+        move.l  6(a2),a1
+        tst.w   d6
+        beq.s   .copy
+        exg     a0,a1
+        move.l  cur_tb,a3
+        move.w  cur_sec,d0
+        move.w  TB_DIRTY(a3),d1
+        bset    d0,d1
+        move.w  d1,TB_DIRTY(a3)
+.copy   move.w  #511,d0
+.c      move.b  (a0)+,(a1)+
+        dbra    d0,.c
+        bra.s   .ok
+
+; =============================================================================
 ; BIOS 30/31: prepare a CP/M disk in drive d1.w
 ;   30 = format all 160 track sides (destroys everything) + 31
 ;   31 = write the id sector and an empty directory (quick, on a formatted
@@ -276,6 +346,8 @@ f_format:
         move.w  d1,d7
         move.w  d7,d0
         bsr     drop_drive
+        bsr     flush_final             ; (the other drives)
+        st      fd_busy
         bsr     drop_all_buffers        ; the cache becomes the track image
         moveq   #0,d6                   ; track side 0..159
 .ts     bsr     fmt_track

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """Check drilink output against DRI's CPM400.SR: every differing long must
 point to the same symbol+offset (only common-block placement may differ)."""
 import bisect, sys

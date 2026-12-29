@@ -77,7 +77,13 @@ disk images in this format. `tools/mkqldisk.py` creates QDOS disks.
   - `ESC E` / `ESC *` clear the screen; `ESC J` / `ESC K` / `ESC T` clear to
     the end.
   - `ESC L` / `ESC M` insert / delete a line.
-  - `ESC p` / `ESC q` turn reverse video on / off.
+  - `ESC p` / `ESC q` turn reverse video on / off; `ESC )` / `ESC (` the
+    highlight colour.
+  - From the Heath H19: `ESC I` line up with scroll, `ESC l` clears the line,
+    `ESC o` and `ESC b` clear back to the start of the line / screen, `ESC j` /
+    `ESC k` save and restore the cursor; `ESC x n` / `ESC y n` are accepted and
+    ignored.
+  - Characters $80-$BF: the QL's accented letters or the Greek alphabet.
   - Configure software as ADM-3A or Kaypro. There is one known quirk: ED
     echoes ^Z and that clears the screen.
 - Keyboard read from the IPC in the frame interrupt, with auto-repeat and a
@@ -87,13 +93,51 @@ disk images in this format. `tools/mkqldisk.py` creates QDOS disks.
   - CTRL+← = DEL.
   - F1-F5 = ESC P … ESC T.
   - ALT sets bit 7.
-  - CAPS LOCK works.
+  - CAPS LOCK works; CTRL+CAPS LOCK switches to the second alphabet (Greek).
+  - National keyboards and dead keys: see SETUP.
+
+### Settings: SETUP
+
+`SETUP` changes the keyboard, the colours and the serial ports at once, and
+**can save them** for the next starts. Without arguments it is a menu; it also
+takes commands:
+
+```
+A>SETUP                       menu (K keyboard, N colours, T test, ...)
+A>SETUP SPANISH NIGHT         change now
+A>SETUP SPANISH NIGHT SAVE    and write it to the boot disk
+```
+
+- **Keyboards** (13): `UK US GERMAN FRENCH SPANISH ITALIAN SWEDISH SWEDISHB
+  FINNISH DANISH NORWEGN GREEK MGCUSTOM`. They are in `tools/keyboards.txt`, a
+  text that can be edited to make others; `make` builds `SETUP.DAT`.
+  `NORWEGN` was worked out from the Danish one and not checked against a ROM;
+  `MGCUSTOM` is the "custom layout" of the MG ROMs.
+- **Colours** (paper, normal, highlight): `NORMAL` (black, green, white),
+  `NIGHT` (black, red, green) and `DAY` (white, black, red).
+- **Saving** writes the settings block (1040 bytes, `src/cfg.inc`) into the
+  file `cpm68k_bin` of the QDOS boot disk, where the loader takes it from. The
+  disk must not be write protected.
+
+### QDOS files from CP/M
+
+These programs read and write 720K QDOS disks without going through the BDOS:
+
+```
+A>QDOSDIR -L B:                   directory (-R: sub directories too)
+A>QDOSREAD -T A:BOOT C:BOOT.TXT   from QDOS to CP/M (-T: text, LF -> CR LF)
+A>QDOSWRIT -T C:LETTER.TXT B:letter_txt  from CP/M to QDOS
+A>QDOSWRIT -X 1024 PROG.BIN B:prog_exe   a QDOS program with its data space
+```
+
+A file that comes from CP/M is a multiple of 128 bytes long. Sub directories
+cannot be written.
 
 ### Serial ports: SER1 and SER2
 
 The BIOS drives both RS-232 ports of the QL. Transmission goes through the
 ZX8302 (registers `$18002` and `$18022`, with CTS/DTR handshake) and reception
-through the IPC (8049), which buffers 23 bytes per port; the BIOS moves them
+through the IPC, an 8049 or a Hermes; the BIOS moves the bytes
 into a 256 byte ring per port from the frame interrupt (50 Hz, every frame
 while a port is open). Format: 8 bits, no parity.
 
@@ -103,12 +147,34 @@ while a port is open). Format: 8 bits, no parity.
 | `LST:` (PRN:)     | SER2 (default) | 5 LIST, 15 status |
 
 `AUXIN` waits for a byte; CTRL+C at the console interrupts it returning ^Z.
-Speeds: 75, 300, 600, 1200, 2400, 4800, 9600 (default) and 19200 baud. At
-19200 the IPC (23 bytes) overflows unless the program reads often (BIOS 37,
-poll): up to 9600 is safe. **The receive speed is common to both ports** (an
-IPC limitation); the transmit speed is independent. If the peer holds the
-handshake for more than 2 s it is switched off for that port (until
-`SERCFG port baud HS`), so that the system does not hang with no cable.
+Speeds: 75, 300, 600, 1200, 2400, 4800, 9600 (default) and 19200 baud. Up
+to 9600 is safe; at 19200 more bytes arrive between two polls than the IPC can
+hold, so it only works if the peer obeys the handshake or the program reads
+often (BIOS 37). When the ring is full the BIOS leaves the bytes in the IPC,
+which stops the peer; without handshake they are lost.
+
+The BIOS finds out at start-up which IPC there is:
+
+| | original 8049 | Hermes |
+|---|---|---|
+| Receive speed | one for both ports | one per port |
+| Sending on a port while the other receives | at the speed of the receiving one | each at its own |
+| Receiving on both at once | in turns: needs the handshake | yes |
+| Bytes held per port | 23 | 31 |
+
+The 8049 receives with the clock that the ZX8302 makes for sending. So while a
+receiver is open, everything goes at the speed of the port opened or configured
+last; `SERCFG` and `SETUP` warn if the ports have different speeds. With the
+receivers closed each port sends at its own. The end of a program (warm start)
+closes the receivers.
+
+If the peer holds the
+handshake, sending **waits** and loses nothing; CTRL+C gives up (characters are
+dropped until the peer is ready or until the next warm start). For a cable with
+no handshake: `SERCFG port NOHS`.
+
+`PIP` calls the devices `AXO:` (output) and `AXI:` (input):
+`PIP AXO:=FILE.TXT`.
 
 ```
 A>SERCFG                      show the configuration
@@ -122,7 +188,27 @@ New BIOS functions (through BDOS 50): 32 configure a port (`d1` = 0/1,
 `d2` = baud, +$10000 no handshake, +$20000 handshake), 33 assign AUX/LST, 34
 status (bytes waiting in `d0.w`, $10000 ready to send, $20000 held up by the
 handshake, $40000 open), 35 empty the ring, 36 open/close the receiver, 37
-poll the IPC now, 38 read the configuration. The code is in `src/ser.s`.
+poll the IPC now, 38 read the configuration (`d1` = 0/1 port, 2 AUX/LST, 3 IPC:
+1 = Hermes, 0 = 8049). Function 15 (LISTST) returns the
+real state of the printer. Others: 39 direct sector access, 40 address of the
+settings block, 41 put it to work. The code is in `src/ser.s`.
+
+### File transfer: KERMIT
+
+```
+A>KERMIT S -B 4800 *.TXT      send
+A>KERMIT R                    receive
+A>KERMIT G letter.txt         ask a Kermit server for a file
+A>KERMIT X                    be a server
+A>KERMIT F                    finish the server of the other side
+A>KERMIT C                    terminal (CTRL+] leaves)
+```
+
+Options: `-1`/`-2` port, `-B` speed, `-T` text (ends at ^Z), `-P E|O|M|S` 7 bits
+with parity, `-O` replaces files that exist (otherwise they get a new name) and
+`-D` shows the packets. Files are binary by default; set it at the other end too
+(`set file type binary`). `G` asks for names in lower case, because CP/M does not
+tell how they were typed. It is our own implementation (`src/c/KERMIT.C`).
 
 ### Graphics: GSX-68K
 
@@ -210,8 +296,12 @@ system is always placed in expansion RAM.
 ## Utility disks
 
 [`disks/`](disks/README.en.md) holds disks with a **C compiler** (Alcyon, from
-DRI), **games** (Unix V7), the **MicroEMACS** editor, an **LZSS** compressor
+DRI), **games** (Unix V7), the **MicroEMACS** and **TE** editors, an **LZSS** compressor
 and the CBASIC compiler. `make disks` builds the images into `build/disks/`.
+
+`make soft` makes ten more disks with programs that are **not in this
+repository**: the script downloads them, checks their SHA-256 and builds the
+images (EhBASIC, Pascal/MT+, FORTRAN-77, WordStar, dBASE II, Zork, MBASIC...).
 
 ## How it is built
 
@@ -236,9 +326,12 @@ and the CBASIC compiler. `make disks` builds the images into `build/disks/`.
   ROM (Minerva 1.98 by default), which is not included.
 
 ```
-make          # build/cpm68k_bin, build/boot, build/cpm68k_boot.img
+make          # build/cpm68k_bin, build/bin/*.68K, build/cpm68k_boot.img
 make test     # test suite in the emulator
 ```
+
+`make` compiles the C programs (`src/c`: SETUP, KERMIT, QDOS tools) with Alcyon C
+inside the emulator; only those that changed.
 
 Requirements: python3, vasm (`vasmm68k_mot`), gcc (for the emulator) and,
 optionally, binutils-m68k for disassembly.
@@ -256,7 +349,8 @@ errors enabled), not a general emulator. It emulates:
 
 - QL ROM and RAM.
 - ZX8302: frame interrupt, 65536 Hz bit, IPC link with keyboard and the two
-  serial ports (transmit, receive through the IPC, handshake).
+  serial ports (transmit, receive through the IPC, handshake). The IPC can be
+  an 8049, with its shared clock and receiver, or a Hermes.
 - Mode 4 screen: text OCR and PPM dump.
 - Trump Card RAM, and its WD1770 + drive latch with 720K images (including
   *write track*).
@@ -275,7 +369,14 @@ errors enabled), not a general emulator. It emulates:
 - A disk formatted and written **by the Trump Card's own ROM**, read from
   CP/M and copied byte for byte.
 - Serial ports: `SERCFG`, `SERTERM` (transmit through the ZX8302, receive
-  through the IPC), `LST:` on SER2 with CTRL+P and the handshake time-out.
+  through the IPC), `LST:` on SER2 with CTRL+P and waiting for the handshake.
+  With an 8049 and with a Hermes: both ports at once, different speeds, sending
+  while receiving, and a program that does not read (`test/serboth.s`).
+- Write errors: retrying writes again, giving up reports the lost data.
+- `SETUP` (keyboards, dead keys, colours, saving and starting again) and
+  `QDOSDIR`, `QDOSREAD` and `QDOSWRIT`, comparing files byte by byte.
+- `KERMIT` both ways against `test/kermit_peer.py`: clean line, one packet in
+  seven damaged or lost, 7 bits with parity, client and server.
 - Memory sizes, with the full boot (Minerva + Trump Card ROM): CP/M with 256K
   (back to BASIC), 320K, 1008K (ROM on top) and 4MB. The emulator's `ramtop K`
   command sets the RAM (20-bit bus up to 1MB, 24-bit above).
@@ -299,27 +400,27 @@ errors enabled), not a general emulator. It emulates:
 
 ### Pending: serial ports
 - Test SER1/SER2 on a real QL (transmit, receive, handshake, BEL).
-- Receive at 19200 baud: the IPC only keeps 23 bytes; the IPC interface
-  interrupt (Hermes/Minerva) should be serviced instead of polling at 50 Hz.
+- Test both IPCs on a QL (8049 and Hermes). The detection is tested in sQLux with
+  the real firmware of both (`IPC_ROM`, at `SPEED = 1`); the speeds per port and
+  the turns of the 8049 come from reading that firmware.
+- Receive at 19200 baud without handshake: the IPC interface interrupt should be
+  serviced instead of polling at 50 Hz.
 - Configurable parity and stop bits (now fixed 8N).
-- A different receive speed per port (the IPC has only one).
-- Assign `AUX:`/`LST:` through CP/M's IOBYTE (BIOS 19/20) and support `PIP AUX:`.
-- With a serial port, take up Kermit (`extras/kermit/`) again and test it.
+- Assign `AUX:`/`LST:` through CP/M's IOBYTE (BIOS 19/20 only store it).
+- Test `KERMIT` against another Kermit (C-Kermit, G-Kermit) and a real cable.
 - `SERTERM` busy-waits and does not convert CR/LF.
 
 ### Pending: utility disks
-- A BASIC interpreter: link and run the CBASIC compiler (`CB68`) or find
-  another BASIC for CP/M-68K with a clear licence.
 - F83 Forth: regenerate it with its metacompiler for a valid TPA address
   (`extras/f83/`).
-- More games (Unix V7 hangman, backgammon, quiz; CP/M-80 ones are useless).
+- More native games (Unix V7 hangman, backgammon, quiz).
 - The games' random seed depends on `time()`: check that the BIOS clock runs.
 - A compressor with more history than our own `LZSS` (Kevin Boone's LZ77 does
   not build with Alcyon).
 
 ### Pending: project
 - Push to GitHub (`git push` to `alvaroalea/QL_CPM68K`): there are local commits.
-- Add a `LICENSE` file (QL_FS has one).
+- Check the Norwegian keyboard and find the second Greek ROM.
 - Say in the README where to put the ROMs for `make` and `make test`
   (`QLROM` and `TCROM`, by default in `~/kicad/QL_Ordago/ref/`).
 - Test everything in sQLux (`devel` branch) and on a real QL.
@@ -332,12 +433,22 @@ errors enabled), not a general emulator. It emulates:
 - DRI's CP/M-68K 1.2 C sources, used as a reference: the same sites.
 - DRI GSX-86 drivers, the basis for the GSX-68K semantics (sources published by
   John Elliott): [seasip.info](http://www.seasip.info/).
+- National keyboards: [QL ROMs](https://sinclairql.net/djw/qlrom/index.html)
+  and the list of versions in the
+  [SuperBASIC manual](https://github.com/NormanDunbar/SuperBASIC-Manual/blob/working/sphinx/source/V/ver-dlr.rst).
 - 68000 core: [Musashi](https://github.com/kstenerud/Musashi).
 - QL ROM for the console font: Minerva (not included).
 
 ## Licences
 
-CP/M-68K belongs to Digital Research; the binaries and sources are freely
-distributed with permission from Caldera/Lineo (see cpm.z80.de /
-cpm.retropc.se). Musashi is MIT licensed (see `emu/musashi/readme.txt`). The
-keyboard table follows Minerva's (GPL).
+**This project's own code** (BIOS, loader, GSX-68K, SETUP, KERMIT, QDOS tools,
+LZSS, build tools, the `qlemu` emulator, tests and documentation) is under the
+**GNU GPL v3** (see [`LICENSE`](LICENSE)). What is not ours keeps its licence:
+
+| What | Licence |
+|------|---------|
+| CP/M-68K, C compiler, CBASIC (`dri/`, `disks/01`, `02`, `04`) | Digital Research's; permission of DRDOS, Inc. of July 2022 to use, distribute and modify: [`LICENSE.cpm`](LICENSE.cpm) |
+| `src/run80.s`, `tools/ehbasic.py` and tables of `tools/mksoft.py`, from [cpm68kmac](https://github.com/ivanizag/cpm68kmac) | MIT: [`LICENSE.cpm68kmac`](LICENSE.cpm68kmac) |
+| Editor TE: original (`third_party/te`), adaptation (`src/te`, `tools/te.py`) and `disks/05` | GPL 2 or later: [`copying.txt`](third_party/te/copying.txt) |
+| Musashi (`emu/musashi`) | MIT, see `emu/musashi/readme.txt` |
+| Games (`src/games`), MicroEMACS (`src/microemacs`), `extras/` | see [`disks/README.en.md`](disks/README.en.md) and [`extras/README.md`](extras/README.md) |

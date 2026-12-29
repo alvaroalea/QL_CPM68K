@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; serterm.s - SERTERM.68K: dumb terminal, console <-> the AUX: serial port
 ;

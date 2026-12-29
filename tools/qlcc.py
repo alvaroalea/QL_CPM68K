@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 qlcc.py - compiles C programs with the DRI Alcyon C compiler (disks/01 and
 disks/02) running inside the test emulator, and extracts the .68K files.
@@ -15,6 +17,7 @@ The sources must use 8.3 names, headers from disks/02 are available.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -58,7 +61,7 @@ def main():
                  and f.upper() not in [os.path.basename(k).upper() for k in keep]]
     subprocess.run(cpm + ['new', work] + keep + a.src, check=True,
                    stdout=subprocess.DEVNULL)
-    lines = ['disk 0 %s' % os.path.join(ROOT, 'test', 'boot.img'),
+    lines = ['disk 0 %s' % os.path.join(ROOT, 'build', 'base.img'),
              'disk 1 %s' % d1, 'disk 2 %s' % work,
              'start 0xF0000', 'wait A> 5000', 'type C:\\n', 'run 3000']
     names = []
@@ -91,11 +94,18 @@ def main():
     out = [l for l in r.stdout.splitlines() if l.startswith('|')
            and l.strip('| ')]
     print('\n'.join(out[-int(os.environ.get('QLCC_LINES', 25)):]))
+    # the compiler says it on the screen; everything typed is in the last ones
+    bad = [l for l in out if re.search(r'", \*+ \d+: ', l) or 'ndefined symbol' in l
+           or 'Exception' in l]
+    if bad:
+        raise SystemExit('qlcc: ' + bad[0].strip('| '))
     os.makedirs(a.o, exist_ok=True)
     for n in names:
         dst = os.path.join(a.o, n + '.68K')
         r = subprocess.run(cpm + ['get', work, n + '.68K', dst])
-        print(dst, 'OK' if r.returncode == 0 else 'FAILED')
+        if r.returncode:
+            raise SystemExit('qlcc: no ' + n + '.68K')
+        print(dst, 'OK')
 
 
 if __name__ == '__main__':

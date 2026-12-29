@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; qlfmt.s - QLFMT.68K: prepare a CP/M disk on the QL (CP/M-68K command file)
 ;

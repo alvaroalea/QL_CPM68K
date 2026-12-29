@@ -10,3 +10,4 @@ emu/musashi/m68kops.c
 emu/musashi/m68kops.h
 __pycache__/
 *.pyc
+ref/

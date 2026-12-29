@@ -5,7 +5,8 @@
 | `ME.68K` | **MicroEMACS**, editor de pantalla (VT52/ADM-3A) | probado (abre, edita y sale) |
 | `ME.TXT` | lista de teclas (en serbio, del port original) | |
 | `LZSS.68K` | compresor/descompresor LZSS | probado: ida y vuelta idéntica, también con Linux |
-| `CB68.68K`, `CB68.L68`, `CB68.DOC` | compilador **CBASIC** de DRI y su librería | compila; **no se ha conseguido enlazar** (falta el manual) |
+| `CB68.68K`, `CB68.L68`, `CB68.DOC` | compilador **CBASIC** de DRI y su librería | probado |
+| `LINK68.68K`, `CB.SUB`, `HELLO.BAS` | enlazador, órdenes para compilar y ejemplo | probado |
 
 Además, en el disco de arranque están `ED`, `PIP`, `STAT`, `DUMP` y `DDT`
 de DRI.
@@ -38,12 +39,15 @@ Compresión típica: alrededor del 40 % de reducción en texto y en programas.
 
 ## CBASIC (`CB68`)
 
-`CB68 PROG` compila `PROG.BAS` y genera `PROG.O`. El fichero `CB68.DOC` solo
-trae notas de la versión; el *CBASIC Compiler (CB68) Programmer's Guide* no
-está disponible. Probé `LO68 -R -O PROG.68K PROG.O CB68.L68` (se enlaza pero
-la ejecución falla con *Exception $03*) y con `S.O` y `CLIB` (símbolos sin
-resolver: faltan módulos del runtime). Si alguien tiene el manual, el
-procedimiento de enlace correcto es lo que falta.
+`SUBMIT CB HELLO` compila `HELLO.BAS`, lo enlaza y deja `HELLO.68K`. A mano:
+
+```
+CB68 HELLO
+LINK68 HELLO,CB68.L68
+```
+
+Se enlaza con `LINK68`, no con `LO68` (los programas de este último fallan con
+*Exception $03*). `CB68.DOC` solo trae las notas de la versión.
 
 ## Reconstruir los programas
 

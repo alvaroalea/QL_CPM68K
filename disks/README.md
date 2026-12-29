@@ -22,7 +22,8 @@ donde se pueda escribir (`C:`) y que contenga las fuentes.
 | [01-c-compiler-1](01-c-compiler-1/) | Compilador C Alcyon: CP68, C068, C168, AS68, LO68 | **probado** |
 | [02-c-compiler-2](02-c-compiler-2/) | librería, cabeceras, AR68, NM68, SIZE68, LINK68... | **probado** |
 | [03-games](03-games/) | Hunt the Wumpus, Go Fish, Arithmetic | **probado** (arranque y juego) |
-| [04-basic-forth-tools](04-basic-forth-tools/) | MicroEMACS, LZSS, compilador CBASIC | ME y LZSS **probados**; CBASIC solo compila |
+| [04-basic-forth-tools](04-basic-forth-tools/) | MicroEMACS, LZSS, compilador CBASIC | **probado** |
+| [05-te-editor](05-te-editor/) | editor TE, con su fuente (GPL 2) | **probado** |
 
 Los ficheros `.68K` se ejecutan escribiendo el nombre sin extensión. Los
 `.REL` de DRI se renombran a `.68K` (CP/M-68K los carga directamente).
@@ -77,31 +78,55 @@ Unix V7 portados a Alcyon C.
 
 Ver [04-basic-forth-tools/README.md](04-basic-forth-tools/README.md).
 
+## 4. Discos con programas de otros sitios (10 a 19)
+
+`make soft` (`tools/mksoft.py`) los crea en `build/disks/`. Los programas **no
+están en este repositorio**: se descargan de los sitios que los conservan y se
+comprueba su SHA-256. Cada disco trae `README.TXT` (cómo se usa) y
+`SOURCES.TXT` (de dónde sale cada fichero, licencia y cambios).
+
+| Disco | Contenido | Licencia |
+|-------|-----------|----------|
+| 10-editors-basic | MicroEMACS 3.6, EhBASIC, ERAQ, COMP | EhBASIC: solo uso personal |
+| 11-pascal-mt | Pascal/MT+ 3.3 (Digital Research) | propietario |
+| 12-svs-fortran | SVS FORTRAN-77 | propietario |
+| 13-svs-pascal | SVS Pascal 2.1 | propietario |
+| 14-svs-work | enlazador, ejemplos y disco de trabajo de los dos SVS | propietario |
+| 15-cpm80-basic-games | MBASIC + Creative Computing (COM) | propietario |
+| 16-cpm80-infocom | Zork I-III, Enchanter (COM) | propietario |
+| 17-cpm80-office | WordStar 3.0, dBASE II (COM) | propietario |
+| 18-cpm80-languages | ALGOL-M, C/80, muLISP, LISP/80 (COM) | propietario |
+| 19-cpm80-games | Adventure, Star Trek, Pac-Man, Othello... (COM) | varias |
+
+Los marcados *propietario* son programas abandonados comercialmente, sin permiso
+conocido para redistribuirlos: **las imágenes son para uso propio, no se deben
+publicar**.
+
+`COM` es un emulador de 8080 (no de Z80) que ejecuta programas de CP/M-80. Cada
+uno lleva un lanzador con su nombre (`src/run80.s`): `ZORK1` hace `COM ZORK1`.
+
+Con los compiladores SVS: arrancar CP/M, poner el 12 o el 13 en A: y el 14 en
+B:, y desde `B:` hacer `SUBMIT F EXAMPLE` o `SUBMIT P EXAMPLEP`.
+
+Se ha comprobado en el emulador que todos los programas principales arrancan, y
+que EhBASIC, dBASE, Pascal/MT+, los SVS, ALGOL-M y C/80 hacen su trabajo.
+
 ## Qué no ha funcionado (y por qué)
 
-- **Un intérprete de BASIC.** No he encontrado ningún intérprete BASIC para
-  CP/M-68K con licencia clara. El único BASIC disponible es el **compilador
-  CBASIC (CB68)** de DRI, que compila (genera `.O`) pero no he conseguido
-  enlazarlo ni ejecutarlo: el manual no está disponible. Está en el disco 04
-  para quien quiera seguir. Los intérpretes que circulan (MBASIC y otros) son
-  de CP/M-80 o CP/M-86.
 - **Forth F83** (`extras/f83/`): el `F83.68K` público está enlazado a una
   dirección absoluta ($500) pensada para un TPA bajo; en este sistema el TPA
   empieza en $40000 y no se puede cargar ("bad file header"). Habría que
   regenerarlo con su metacompilador (`META68.BLK`).
-- **Kermit** (`extras/kermit/`): arranca, pero la BIOS no tiene puerto
-  serie, así que no sirve de nada todavía.
 - **LZ77 de Kevin Boone** ([lz77-cpm](https://github.com/kevinboone/lz77-cpm),
   GPL v3) no compila con Alcyon (`void`, nombres de miembros de `struct`...).
   Por eso el disco 04 lleva `LZSS`, una implementación propia.
-- **Más juegos**: casi todo lo que hay para CP/M son juegos de CP/M-80
-  (Z80), que no corren aquí.
 
 ## Origen y licencias
 
 | Programa | Origen | Licencia |
 |----------|--------|----------|
-| Compilador C, CBASIC | [Digital Research](http://cpm.retropc.se/cpm/binary.html) (`68kv1_3.zip`, `cb68.zip`) | libre distribución (permiso de Caldera/Lineo) |
+| Compilador C, CBASIC | [Digital Research](http://cpm.retropc.se/cpm/binary.html) (`68kv1_3.zip`, `cb68.zip`) | libre: usar, distribuir y modificar ([DRDOS, Inc., 2022](../LICENSE.cpm)) |
 | MicroEMACS `ME` | port a CP/M-68K de ENIC (1997), [`me68k.zip`](http://cpm.retropc.se/cpm/download/me68k.zip); original de Dave Conroy | libre |
 | Juegos | `wump.c`, `fish.c`, `arithmetic.c` de [Unix V7](https://retro11.de/ouxr/u7ed/usr/src/games/) | licencia BSD de Caldera para Unix V7 |
-| `LZSS` | propio (`src/c/lzss.c`) | dominio público |
+| TE | [github.com/MiguelVis/te](https://github.com/MiguelVis/te), en `third_party/te` | GPL 2 o posterior |
+| `LZSS` | propio (`src/c/lzss.c`) | [GPL v3](../LICENSE) |

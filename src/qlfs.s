@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; qlfs.s - QDOS (level 1, 'QL5A', 720K DD) disks as read only CP/M drives
 ;

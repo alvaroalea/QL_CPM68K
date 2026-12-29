@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; gsxdemo.s - GSXDEMO.68K: exercises GSX-68K on the QL screen
 ;

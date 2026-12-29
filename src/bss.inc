@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; bss.inc - BIOS variables in fast RAM (after the code), cleared at cold start
 dma             rs.l    1
 cur_tb          rs.l    1
@@ -36,8 +38,8 @@ caps            rs.b    1
 kb_scan         rs.b    1
 kb_mods         rs.b    1               ; last SHIFT/CTRL/ALT (4/2/1)
 kb_gem          rs.b    1               ; GEM key codes
-                rs.b    1
-                rs.b    1
+kb_brk          rs.b    1               ; CTRL+C typed (cleared by who waits)
+kb_alt          rs.b    1               ; second alphabet (Greek) on
 kbuf            rs.w    KBUFSZ          ; scan << 8 | character
 dphs            rs.b    NDRIVES*26
 dirbuf          rs.b    128
@@ -80,12 +82,22 @@ ser_rxt         rs.w    2               ;                tail (read by CP/M)
 ser_ovr         rs.w    2               ; bytes lost: ring full
 kb_k1           rs.w    1               ; keyboard polls: 25 (50 Hz poll: 50)
 kb_k2           rs.w    1               ;                  2 (4)
-ser_baud        rs.b    2               ; baud code per port (0 = 19200 .. 7 = 75)
 ser_open        rs.b    2               ; IPC receiver open
-ser_hsoff       rs.b    2               ; handshake given up / switched off
+ser_drop        rs.b    2               ; peer not ready, given up with CTRL+C
 ser_ctl         rs.b    1               ; last PC_TCTRL value
-ser_aux         rs.b    1               ; port of AUX:
-ser_lst         rs.b    1               ; port of LST:
 ser_nopen       rs.b    1               ; open receivers
+ser_herm        rs.b    1               ; 1 = the IPC is a Hermes
+ser_rxl         rs.b    1               ; 8049: port whose speed rules
 ipc_stat        rs.b    1               ; last IPC status byte
-                rs.b    1
+kb_dead         rs.b    1               ; dead key typed ($FE / $FF, 0 = none)
+; console colours, worked out from the configuration
+col_ag          rs.w    1               ; ink: green plane, pixels = glyph & a ^ b
+col_ar          rs.w    1               ;      red plane
+col_hg          rs.w    2               ; highlight, the same (keep together)
+col_bg          rs.w    1               ; paper
+col_br          rs.w    1
+col_fill        rs.l    1               ; 16 pixels of paper
+iobyte          rs.w    1
+sav_x           rs.w    1               ; ESC j / ESC k
+sav_y           rs.w    1
+                rs.w    1

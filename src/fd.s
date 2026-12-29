@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; fd.s - Trump Card floppies: track buffer cache and WD1770 driver
 ;        (shared by the CP/M-68K BIOS and the GEMDOS BIOS)
@@ -11,6 +13,7 @@
 ; =============================================================================
 
 TB_DRV          equ     0               ; .b drive, $FF = free
+TB_FAIL         equ     1               ; .b <> 0: the last write back failed
 TB_VALID        equ     2               ; .w sectors read ok (bit 0 = sector 1)
 TB_DIRTY        equ     4               ; .w sectors to write
 TB_TS           equ     6               ; .w cyl*2+side
@@ -44,8 +47,9 @@ get_sector:
         bsr     tb_find                 ; a3 = buffer of d7/d6 or 0
         bne.s   .have
         bsr     tb_alloc                ; a3 = free buffer (written back)
-        bne.s   .err
+        bne     .err
         move.b  d7,TB_DRV(a3)
+        clr.b   TB_FAIL(a3)
         move.w  d6,TB_TS(a3)
         clr.w   TB_DIRTY(a3)
         bsr     tb_read_track
@@ -83,9 +87,36 @@ tb_find:
 .f      moveq   #1,d0
         rts
 
-; a3 = least recently used buffer, written back first; d0/Z = 0 ok
+; a3 = least recently used buffer, written back first; d0/Z = 0 ok.
+; d7 = drive that needs it. A buffer that cannot be written back is not
+; reused, its data would be lost: if it belongs to drive d7 the caller gets
+; the error, else the next one is tried.
 tb_alloc:
-        lea     trkbuf,a0
+        move.w  d5,-(sp)
+        moveq   #NTRKBUF-1,d5
+.try    bsr.s   tb_lru
+        bmi.s   .got                    ; it was free
+        cmp.b   TB_DRV(a3),d7
+        beq.s   .wr
+        tst.b   TB_FAIL(a3)             ; another drive that fails: do not
+        bne.s   .keep                   ; insist
+.wr     bsr     tb_flush
+        beq.s   .clean
+.keep   addq.l  #1,age_ctr              ; keep it: now the youngest
+        move.l  age_ctr,TB_AGE(a3)
+        cmp.b   TB_DRV(a3),d7
+        beq.s   .fail
+        dbra    d5,.try
+.fail   move.w  (sp)+,d5
+        moveq   #1,d0
+        rts
+.clean  move.b  #$FF,TB_DRV(a3)
+.got    move.w  (sp)+,d5
+        moveq   #0,d0
+        rts
+
+; a3 = a free buffer (N set) or the least recently used one (N clear)
+tb_lru: lea     trkbuf,a0
         move.l  a0,a3
         moveq   #NTRKBUF-1,d0
 .llx      tst.b   TB_DRV(a0)
@@ -96,12 +127,10 @@ tb_alloc:
         move.l  a0,a3
 .n      lea     TB_SIZE(a0),a0
         dbra    d0,.llx
-        bsr     tb_flush                ; write back the victim (an error
-        move.b  #$FF,TB_DRV(a3)         ; here cannot be reported sensibly)
         moveq   #0,d0
         rts
 .free   move.l  a0,a3
-        moveq   #0,d0
+        moveq   #-1,d0
         rts
 
 ; read the whole track side of buffer a3 (one pass, no retries)
@@ -170,7 +199,9 @@ tb_xfer:
         tst.l   d0
         rts
 
-; write back dirty sectors of buffer a3 (all in one pass, then retries)
+; write back dirty sectors of buffer a3 (all in one pass, then retries).
+; d0/Z = 0 ok. The sectors that fail stay dirty (and TB_FAIL is set): nothing
+; is lost until tb_forget, and a "Retry" of the BDOS writes them again.
 tb_flush:
         tst.b   TB_DRV(a3)
         bmi.s   .ok
@@ -198,9 +229,9 @@ tb_flush:
         lea     headpos,a0
         move.b  #$FF,0(a0,d0.w)         ; re-calibrate and try again
         dbra    d3,.pass
-        moveq   #1,d5                   ; give up: data lost, report it
-        clr.w   TB_DIRTY(a3)
-.done   move.l  d5,d0
+        moveq   #1,d5                   ; give up, report it
+.done   move.b  d5,TB_FAIL(a3)
+        move.l  d5,d0
         movem.l (sp)+,d3-d5
         rts
 .ok     moveq   #0,d0
@@ -240,16 +271,76 @@ flush_drive:
         movem.l (sp)+,d1-d7/a0-a3
         rts
 
+; the same while the console waits: buffers that failed before are left alone
+flush_idle:
+        movem.l d1-d7/a0-a3,-(sp)
+        st      fd_busy
+        moveq   #0,d7
+        lea     trkbuf,a3
+        moveq   #NTRKBUF-1,d6
+.llx    tst.b   TB_FAIL(a3)
+        bne.s   .n
+        bsr     tb_flush
+        or.l    d0,d7
+.n      lea     TB_SIZE(a3),a3
+        dbra    d6,.llx
+        clr.b   fd_busy
+        move.l  d7,d0
+        movem.l (sp)+,d1-d7/a0-a3
+        rts
+
+; warm boot: write back everything; what cannot be written is lost (it says so)
+flush_final:
+        movem.l d0-d7/a0-a3,-(sp)
+        st      fd_busy
+        lea     trkbuf,a3
+        moveq   #NTRKBUF-1,d6
+.llx    bsr     tb_final
+        lea     TB_SIZE(a3),a3
+        dbra    d6,.llx
+        move.w  #MOTOR_TICKS,motor_timer
+        clr.b   fd_busy
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; write back buffer a3, or forget it, with a message, if it cannot be done.
+; If it failed before it is not tried again: the disk may be another one now.
+; d0/Z = 0 ok
+tb_final:
+        tst.b   TB_DRV(a3)
+        bmi.s   .ok
+        tst.w   TB_DIRTY(a3)
+        beq.s   .ok
+        tst.b   TB_FAIL(a3)
+        bne.s   .lost
+        bsr     tb_flush
+        beq.s   .ok
+.lost   lea     msg_lost(pc),a0
+        bsr     puts
+        moveq   #'A',d0
+        add.b   TB_DRV(a3),d0
+        bsr     conout
+        lea     msg_lost2(pc),a0
+        bsr     puts
+        clr.w   TB_DIRTY(a3)
+        clr.b   TB_FAIL(a3)
+        move.b  #$FF,TB_DRV(a3)
+        moveq   #1,d0
+        rts
+.ok     moveq   #0,d0
+        rts
+
 ; write back and forget the buffers of drive d0
 drop_drive:
         movem.l d1-d7/a0-a3,-(sp)
         move.w  d0,d5
-        bsr     flush_drive
-        move.l  d0,d7
+        moveq   #0,d7
         lea     trkbuf,a3
         moveq   #NTRKBUF-1,d6
 .llx      cmp.b   TB_DRV(a3),d5
         bne.s   .n
+        bsr     tb_final
+        or.l    d0,d7
         move.b  #$FF,TB_DRV(a3)
 .n      lea     TB_SIZE(a3),a3
         dbra    d6,.llx

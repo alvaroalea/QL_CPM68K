@@ -1,4 +1,5 @@
-# LST: on SER2 (CTRL+P printer echo), baud rate per port, handshake time-out
+# LST: on SER2 (CTRL+P printer echo), baud rate per port, handshake: a printer
+# that is busy loses nothing, CTRL+C gives up one that is off
 disk 0 test/boot.img
 start 0xF0000
 wait A> 5000
@@ -9,15 +10,24 @@ run 500
 type DIR\n
 run 4000
 expectser 2 @1200 DIR
-type ^p
-run 500
 serhold 2 1
+type VER1\n
+run 20000
+serhold 2 0
+run 4000
+expectser 2 @1200 VER1?
 type ^p
 run 500
-type VER\n
-run 20000
-expectser 2 @1200 VER
-type SERCFG\n
-wait AUX: 5000
-run 500
+# printer off: ^C and the system goes on
+serhold 2 1
+type PIP LST:=README.TXT\n
+run 8000
+type ^c
+run 6000
+type \n
+run 1000
+type ERA X.X\n
+run 3000
+type DIR\n
+wait QLFMT    68K : GSXDEMO 6000
 screen

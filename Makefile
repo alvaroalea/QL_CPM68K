@@ -1,14 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 # CP/M-68K for the Sinclair QL + Trump Card + QICT OS card
 #   make        build build/cpm68k_boot.img (QDOS boot disk) and friends
+#   make disks  utility disks (disks/) into build/disks
+#   make te     compile the editor TE (third_party/te) into disks/05-te-editor
+#   make soft   more utility disks, with downloaded software (tools/mksoft.py)
 #   make test   run the emulator test suite (test/run_tests.sh)
 QLROM ?= $(HOME)/kicad/QL_Ordago/ref/Minerva_1.98a1.bin
 
-all:
-	python3 tools/build.py --rom $(QLROM)
+PROGS = $(patsubst %,build/bin/%.68K,SETUP QDOSDIR QDOSREAD QDOSWRIT KERMIT)
+QLCC  = QLROM=$(QLROM) python3 tools/qlcc.py -o build/bin
 
-.PHONY: disks
+all: $(PROGS)
+	python3 tools/mkdist.py build/cpm68k_boot.img
+
+.PHONY: all system disks te soft test clean
+.NOTPARALLEL:
+# the BIOS and the loader, and what is needed to compile the C programs: the
+# emulator and a boot disk without them
+system:
+	python3 tools/build.py --rom $(QLROM)
+	$(MAKE) -s -C emu
+	python3 tools/mkdist.py --base build/base.img
+
+# the C programs of the boot disk, with Alcyon C in the emulator
+build/bin/KERMIT.68K: src/c/KERMIT.C | system
+	$(QLCC) $<
+build/bin/%.68K: src/c/%.C src/c/QDISK.C src/c/QDISK.H | system
+	$(QLCC) -p $* $< src/c/QDISK.C
+
 disks:
 	python3 tools/mkdisks.py
+
+te: all
+	QLROM=$(QLROM) python3 tools/mksoft.py --te
+
+# needs the network the first time; the images are for your own use
+soft: all
+	QLROM=$(QLROM) python3 tools/mksoft.py
 
 test: all
 	QLROM=$(QLROM) sh test/run_tests.sh

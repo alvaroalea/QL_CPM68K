@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 # qlemu - test harness (Musashi 68000 core, see musashi/readme.txt)
 CC ?= gcc
 CFLAGS = -O2 -Wall -Wno-unused-function -Wno-unused-variable -Wno-format-overflow -Imusashi

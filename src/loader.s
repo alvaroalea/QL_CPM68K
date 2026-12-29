@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; loader.s - QDOS loader for CP/M-68K and GEM (Sinclair QL + Trump Card +
 ;            QICT OS card)

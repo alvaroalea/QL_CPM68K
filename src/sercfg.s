@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; sercfg.s - SERCFG.68K: configure the two QL serial ports (BIOS ext. 32-38)
 ;
@@ -188,6 +190,23 @@ show:   moveq   #0,d6
         bsr     putdec
         lea     m_crlf(pc),a0
         bsr     print
+        ; -- an 8049 has one speed: say so if the ports want two
+        moveq   #3,d1
+        moveq   #38,d0
+        bsr     bios
+        tst.l   d0
+        bne.s   quit                    ; Hermes (or an older BIOS)
+        moveq   #0,d1
+        moveq   #38,d0
+        bsr     bios
+        move.w  d0,d4
+        moveq   #1,d1
+        moveq   #38,d0
+        bsr     bios
+        cmp.w   d0,d4
+        beq.s   quit
+        lea     m_one(pc),a0
+        bsr     print
         bra.s   quit
 
 usage:  lea     m_use(pc),a0
@@ -237,6 +256,8 @@ m_open: dc.b    ", receiver open$"
 m_aux:  dc.b    "AUX: = SER$"
 m_lst:  dc.b    ", LST: = SER$"
 m_baud: dc.b    "Bad baud rate",13,10,"$"
+m_one:  dc.b    "Note: this QL has an 8049 IPC, not a Hermes. While a port receives,",13,10
+        dc.b    "both ports work at the speed of that port.",13,10,"$"
 m_crlf: dc.b    13,10,"$"
         even
 text_end:

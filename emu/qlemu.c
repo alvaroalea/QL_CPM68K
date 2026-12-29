@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Alvaro Alea */
 /*
  * qlemu.c - test harness for CP/M-68K on the Sinclair QL
  *
@@ -21,11 +23,21 @@
  *   save N FILE        write a disk image back
  *   expect TEXT        fail if TEXT is not on the screen
  *   trace              print the last executed PCs
+ *   hermes             the IPC is a Hermes, not an 8049
+ *   serrate PORT BAUD [nohs]  the peer sends at BAUD, byte by byte, and obeys
+ *                      the handshake (nohs: it does not). Without this command
+ *                      what it sends is in the IPC at once and never damaged
+ *   serin PORT TEXT / serseq PORT N   the peer sends TEXT / N bytes A-Z A-Z ...
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <signal.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include "m68k.h"
 
 #define CLK 7500000ULL
@@ -88,7 +100,59 @@ static int ser_inh[2], ser_int[2], ser_open[2], ser_hold[2];
 static int ser_ipcbaud = -1;
 static uint64_t ser_txbusy;
 static const int ser_rates[8] = {19200, 9600, 4800, 2400, 1200, 600, 300, 75};
-static int ser_avail(int p) { return ser_inh[p] - ser_int[p]; }
+
+/* The line of a port with "serrate". An 8049 samples with the clock that the
+ * ZX8302 makes for the transmit speed, and has one receiver that listens to the
+ * open ports in turns (how long each turn lasts is only roughly right here).
+ * A Hermes has its own clock, a speed per port and hears both at once. */
+static int hermes, herm_on, herm_rxb[2] = {1, 1}, herm_lock[2];
+static struct {
+    int rate, nohs, busy, heard, bad, n;
+    uint64_t end;
+    unsigned char buf[32];
+} sline[2];
+static int turn, turn_n, line_lost;
+static uint64_t turn_t;
+
+static int line_cts(int p)
+{
+    if (!ser_open[p]) return 0;
+    return hermes ? sline[p].n < 28 : turn == p && sline[p].n < 20;
+}
+static void line_step(void)
+{
+    for (int p = 0; p < 2; p++) {
+        if (!sline[p].rate) continue;
+        uint64_t len = CLK * 10 / sline[p].rate;
+        for (;;) {
+            if (sline[p].busy) {
+                if (now() < sline[p].end) break;
+                int v = ser_in[p][ser_int[p]++], cap = hermes ? 31 : 23;
+                int r = hermes ? herm_rxb[p] : ser_ctl & 7;
+                sline[p].busy = 0;
+                if (ser_rates[r] != sline[p].rate || (!hermes && ser_ipcbaud != r))
+                    sline[p].bad = 1;
+                if (!sline[p].heard || !ser_open[p] || sline[p].n >= cap) line_lost++;
+                else sline[p].buf[sline[p].n++] = sline[p].bad ? '?' : v;
+                if (turn == p) { turn_n++; turn_t = now(); }
+            }
+            if (!hermes && turn == p && turn_n >= 16 && ser_open[!p]) break;
+            if (ser_inh[p] == ser_int[p] || !(sline[p].nohs || line_cts(p))) break;
+            if (now() - sline[p].end > 4000) sline[p].end = now();
+            sline[p].end += len;
+            sline[p].busy = 1;
+            sline[p].bad = 0;
+            sline[p].heard = hermes || (ser_open[p] && turn == p);
+        }
+    }
+    if (!hermes && !sline[turn].busy && ser_open[!turn] &&
+        (turn_n >= 16 || !line_cts(turn) || now() - turn_t > MS(1))) {
+        turn = !turn;
+        turn_n = 0;
+        turn_t = now();
+    }
+}
+static int ser_avail(int p) { return sline[p].rate ? sline[p].n : ser_inh[p] - ser_int[p]; }
 
 static int key_ready(void) { return kq_head != kq_tail && now() >= kq_next; }
 
@@ -106,13 +170,31 @@ static void ipc_exec(void)
     case 4: case 5: ser_open[ipc_cmd - 4] = 0; break;
     case 6: case 7: {
         int p = ipc_cmd - 6, n = ser_open[p] ? ser_avail(p) : 0;
-        if (n > 23) n = 23;                 /* the IPC buffer holds 23 bytes */
+        int max = hermes ? 25 : 23;         /* the 8049 has 23 bytes, a Hermes */
+        if (n > max) n = max;               /* 31 but gives 25 in one go */
         ipc_put(n, 8);
+        if (sline[p].rate) {
+            for (int i = 0; i < n; i++) ipc_put(sline[p].buf[i], 8);
+            sline[p].n -= n;
+            memmove(sline[p].buf, sline[p].buf + n, sline[p].n);
+            break;
+        }
         while (n--) ipc_put(ser_in[p][ser_int[p]++], 8);
         break;
     }
     case 13:
         ser_ipcbaud = ipc_acc & 7;
+        for (int p = 0; p < 2; p++)
+            if (!herm_lock[p]) herm_rxb[p] = ser_ipcbaud;
+        break;
+    case 12:
+        if (ipc_need == 12) {               /* Hermes: RXBAUD% */
+            int p = (ipc_acc >> 7) & 1;
+            ipc_put(herm_rxb[p] | herm_lock[p] << 6 | !ser_open[p] << 7, 8);
+            herm_rxb[p] = ipc_acc & 7;
+            herm_lock[p] = (ipc_acc >> 6) & 1;
+        } else if (hermes && (ipc_acc & 15) == 9)
+            herm_on = 1;
         break;
     case 8:
         if (key_ready()) {
@@ -128,7 +210,7 @@ static void ipc_exec(void)
         ipc_put(0, 8);
         break;
     case 15:
-        ipc_put(ipc_acc & 0xFF, 8);         /* test: echo the byte */
+        ipc_put((herm_on ? ~ipc_acc : ipc_acc) & 0xFF, 8);  /* test: echo */
         break;
     case 14:
         ipc_put(0x1234, 16);
@@ -160,14 +242,19 @@ static void ipc_write(uint8_t v)
             if (!ipc_need)
                 ipc_exec();
         }
-    } else if (ipc_nbits == ipc_need)
-        ipc_exec();
+    } else if (ipc_nbits == ipc_need) {
+        if (ipc_cmd == 12 && herm_on && ipc_need == 4 && (ipc_acc & 15) == 13)
+            ipc_need = 12;                  /* one more byte */
+        else
+            ipc_exec();
+    }
 }
 
 /* --------------------------------------------------------- WD1770 */
 #define DSKSZ 737280
 static int fdclog;
 static uint8_t *disk[4];
+static long badsec[4] = {-1, -1, -1, -1};     /* LBA that cannot be written */
 static int disk_ro[4], cyl[4];
 static uint8_t ctl;             /* drive latch */
 static struct {
@@ -303,6 +390,11 @@ static void fdc_command(uint8_t c)
             fdc.status = 0x10;              /* record not found */
             return;
         }
+        if ((c & 0xE0) == 0xA0 && o / 512 == badsec[d]) {
+            fdc.t_done = t + MS(400);
+            fdc.status = 0x10;
+            return;
+        }
         if ((c & 0xE0) == 0xA0 && disk_ro[d]) {
             fdc.busy = 0;
             fdc.status = 0x40;
@@ -399,6 +491,11 @@ static uint8_t io_read(uint32_t a)
     if (a >= 0x1C000 && a < 0x1E000) return fdc_read(a);
     if (a >= 0x1E000) return 0xFF;
     switch (a & 0x63) {
+    case 0x00: case 0x01: case 0x02: case 0x03: {   /* clock, since 1961:
+                                               it is always 2026-01-01 12:34 */
+        uint32_t t = 283996800u + 1767270840u + now() / CLK;
+        return t >> (24 - 8 * (a & 3));
+    }
     case 0x20: return (ipc_bit7 ? 0x80 : 0) | 0x08 |
                       (now() < ser_txbusy ? 0x02 : 0) |
                       (ser_hold[0] ? 0x10 : 0) | (ser_hold[1] ? 0x20 : 0);
@@ -417,7 +514,14 @@ static void io_write(uint32_t a, uint8_t v)
     if (a >= 0x1C000 && a < 0x1E000) { fdc_write(a, v); return; }
     if (a >= 0x1E000) { ctl = v; return; }
     switch (a & 0x63) {
-    case 0x02: ser_ctl = v; break;
+    case 0x02:
+        line_step();
+        if ((v ^ ser_ctl) & 0x1F) {
+            if (now() < ser_txbusy) { printf("SER: port or speed changed while sending\n"); failed = 1; }
+            if (((v ^ ser_ctl) & 7) && !hermes) sline[0].bad = sline[1].bad = 1;
+        }
+        ser_ctl = v;
+        break;
     case 0x22: {                            /* transmit register */
         if (ser_ctl & 0x10) break;          /* microdrive / network mode */
         int p = (ser_ctl >> 3) & 1;
@@ -554,31 +658,64 @@ void emu_instr_hook(unsigned int pc)
 }
 
 /* ------------------------------------------------------------ screen */
+/* QL colour of a mode 4 pixel: bit 1 green, bit 0 red */
 static int pix(int x, int y)
 {
-    return (mem[0x20000 + y * 128 + (x / 8) * 2] >> (7 - x % 8)) & 1;
+    uint8_t *p = mem + 0x20000 + y * 128 + (x / 8) * 2;
+    return ((p[0] >> (7 - x % 8)) & 1) << 1 | ((p[1] >> (7 - x % 8)) & 1);
 }
 
+/* characters $80-$BF, with the font that is in use in the BIOS */
+static const char *hi_ql[64] = {
+    "ä","ã","å","é","ö","õ","ø","ü","ç","ñ","æ","œ","á","à","â","ë",
+    "è","ê","ï","í","ì","î","ó","ò","ô","ú","ù","û","ß","¢","¥","`",
+    "Ä","Ã","Å","É","Ö","Õ","Ø","Ü","Ç","Ñ","Æ","Œ","α","δ","θ","λ",
+    "μ","π","φ","¡","¿","Ş","§","¤","«","»","°","÷","←","→","↑","↓" };
+static const char *hi_gr[64] = {
+    "Α","Β","Γ","Δ","Ε","Ζ","Η","Θ","Ι","Κ","Λ","Μ","Ν","Ξ","Ο","Π",
+    "Ρ","Σ","Σ","Τ","Υ","Φ","Χ","Ψ","Ω","ά","έ","ή","ί","ό","ύ","ώ",
+    "α","β","γ","δ","ε","ζ","η","θ","ι","κ","λ","μ","ν","ξ","ο","π",
+    "ρ","σ","ς","τ","υ","φ","χ","ψ","ω","ϋ","«","»","←","→","↑","↓" };
+static uint8_t *hi_cfg(void)
+{
+    static uint8_t *c;
+    if (c && !memcmp(c, "QLCPM68K-CONFIG", 16)) return c;
+    for (c = mem + 0x40000; c < mem + 0x400000; c += 4)
+        if (!memcmp(c, "QLCPM68K-CONFIG", 16)) return c;
+    return c = 0;
+}
+
+/* The top pixel row of a cell is always blank: it gives the paper, so any
+ * colours will do (reverse video too). */
 static void screen_text(char *out)
 {
     char *p = out;
+    uint8_t *cfg = hi_cfg();
     for (int r = 0; r < 25; r++) {
         for (int c = 0; c < 80; c++) {
             int pat[10], ch = '?';
+            const char *hi = 0;
+            int paper = pix(c * 6, r * 10);
             for (int y = 0; y < 10; y++) {
                 int v = 0;
                 for (int x = 0; x < 6; x++)
-                    v = v << 1 | pix(c * 6 + x, r * 10 + y);
+                    v = v << 1 | (pix(c * 6 + x, r * 10 + y) != paper);
                 pat[y] = v;
             }
-            for (int inv = 0; inv < 2 && ch == '?'; inv++)
-                for (int k = 1; k < 97; k++) {
-                    int ok = (pat[0] ^ (inv ? 63 : 0)) == 0;
-                    for (int y = 0; ok && y < 9; y++)
-                        ok = (pat[y + 1] ^ (inv ? 63 : 0)) == (font[k * 9 + y] >> 2);
-                    if (ok) { ch = 0x1F + k; break; }
-                }
-            *p++ = ch;
+            for (int k = 1; k < 97; k++) {
+                int ok = pat[0] == 0;
+                for (int y = 0; ok && y < 9; y++)
+                    ok = pat[y + 1] == (font[k * 9 + y] >> 2);
+                if (ok) { ch = 0x1F + k; break; }
+            }
+            for (int k = 0; cfg && ch == '?' && !hi && k < 64; k++) {
+                int ok = pat[0] == 0;
+                for (int y = 0; ok && y < 9; y++)
+                    ok = pat[y + 1] == (cfg[464 + k * 9 + y] >> 2);
+                if (ok) hi = cfg[22] ? hi_gr[k] : hi_ql[k];
+            }
+            if (hi) { strcpy(p, hi); p += strlen(hi); }
+            else *p++ = ch;
         }
         while (p > out && p[-1] == ' ') p--;
         *p++ = '\n';
@@ -588,7 +725,7 @@ static void screen_text(char *out)
 
 static void print_screen(void)
 {
-    static char t[25 * 82 + 1];
+    static char t[25 * 242 + 1];
     screen_text(t);
     printf("+--------------------------------------------------------------------------------+\n");
     for (char *l = t; *l;) {
@@ -613,11 +750,11 @@ static void dump_ppm(const char *f)
 }
 
 /* ------------------------------------------------------------ keys */
-static const uint8_t keytab[64] = {
-    0,0,0,0x78,0x76,0x2f,0x6e,0x2c, 0x38,0x32,0x36,0x71,0x65,0x30,0x74,0x75,
-    0x39,0x77,0x69,0xfd,0x72,0x2d,0x79,0x6f, 0x6c,0x33,0x68,0x31,0x61,0x70,0x64,0x6a,
-    0x5b,0x9c,0x6b,0x73,0x66,0x3d,0x67,0x3b, 0x5d,0x7a,0x2e,0x63,0x62,0x60,0x6d,0x27,
-    0xfe,0x98,0x9a,0x80,0x99,0x5c,0xfc,0x9b, 0xbd,0xba,0x35,0xbb,0xbc,0xbe,0x34,0x37 };
+/* the letters on the keys of a British QL, by key number from 3; space = not a
+ * character key */
+static const char keytab[] =
+    "   xv/n," "826qe0tu" "9wi r-yo" "l3h1apdj"
+    "[ ksf=g;" "]z.cb`m'" "     \\  " "  5   47";
 static const char shifted[] = "\"()*+<_>?)!@#$%^&*(::<+";   /* $27..$3D */
 
 static void push_key(int key, int mods)
@@ -632,7 +769,7 @@ static void type_char(int ch, int ctrl)
     if (ch == 27) { push_key(51, 0); return; }
     if (ch == ' ') { push_key(54, ctrl ? 2 : 0); return; }
     for (int k = 3; k < 64; k++)
-        if (keytab[k] == (unsigned)ch || (ch >= 'A' && ch <= 'Z' && keytab[k] == ch + 32)) {
+        if (keytab[k] == ch || (ch >= 'A' && ch <= 'Z' && keytab[k] == ch + 32)) {
             push_key(k, (ch >= 'A' && ch <= 'Z' ? 4 : 0) | (ctrl ? 2 : 0));
             return;
         }
@@ -647,6 +784,46 @@ static void type_char(int ch, int ctrl)
     printf("cannot type %02x\n", ch);
 }
 
+/* serpipe PORT COMMAND: a program (its stdin and stdout) is at the other end of
+ * the serial port. The emulator is slowed down to about 10 times the speed of
+ * a QL while it runs, so that the time-outs of both sides make sense. */
+static int pipe_fd[2] = {-1, -1}, pipe_pos[2];
+static pid_t pipe_pid[2];
+static void ser_pipe(int p, const char *cmd)
+{
+    int sv[2];
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sv);
+    fflush(stdout);
+    if ((pipe_pid[p] = fork()) == 0) {
+        dup2(sv[1], 0); dup2(sv[1], 1);
+        close(sv[0]); close(sv[1]);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)0);
+        _exit(127);
+    }
+    close(sv[1]);
+    pipe_fd[p] = sv[0];
+    fcntl(sv[0], F_SETFL, O_NONBLOCK);
+    signal(SIGPIPE, SIG_IGN);
+    pipe_pos[p] = ser_outn[p];
+}
+static void ser_pump(void)
+{
+    for (int p = 0; p < 2; p++) {
+        if (pipe_fd[p] < 0) continue;
+        while (pipe_pos[p] < ser_outn[p]) {
+            int k = write(pipe_fd[p], ser_out[p] + pipe_pos[p], ser_outn[p] - pipe_pos[p]);
+            if (k <= 0) break;
+            pipe_pos[p] += k;
+        }
+        if (pipe_pos[p] == ser_outn[p]) pipe_pos[p] = ser_outn[p] = 0;
+        if (ser_inh[p] == ser_int[p]) ser_inh[p] = ser_int[p] = 0;
+        int room = 65536 - ser_inh[p];
+        int k = room ? read(pipe_fd[p], ser_in[p] + ser_inh[p], room) : -1;
+        if (k > 0) ser_inh[p] += k;
+        usleep(2000);
+    }
+}
+
 /* ------------------------------------------------------------ run */
 static void run_cycles(uint64_t n)
 {
@@ -655,8 +832,10 @@ static void run_cycles(uint64_t n)
         uint64_t slice = end - now();
         if (slice > 2000) slice = 2000;
         qimi_step();
+        line_step();
         if (now() >= next_frame) {
             next_frame += FRAME;
+            ser_pump();
             pc_pending |= 0x08;
             update_irq();
         }
@@ -744,6 +923,15 @@ int main(int argc, char **argv)
             sscanf(rest, "%d %d", &k, &m);
             push_key(k, m);
         }
+        else if (!strcmp(cmd, "badsec")) {      /* badsec DRIVE LBA (-1: none) */
+            int n; long l;
+            if (sscanf(rest, "%d %ld", &n, &l) == 2) badsec[n & 3] = l;
+        } else if (!strcmp(cmd, "expectcol")) { /* expectcol X Y COLOUR (0-3) */
+            int x, y, c;
+            if (sscanf(rest, "%d %d %d", &x, &y, &c) != 3 || pix(x, y) != c) {
+                printf("EXPECTCOL failed: %s, it is %d\n", rest, pix(x, y)); failed = 1;
+            }
+        }
         else if (!strcmp(cmd, "latch")) card_latch = 1;
         else if (!strcmp(cmd, "fdclog")) fdclog = atoi(rest);
         else if (!strcmp(cmd, "bp")) bps[nbps++] = strtoul(rest, 0, 0);
@@ -753,7 +941,7 @@ int main(int argc, char **argv)
             gdret_pc = strtoul(e, 0, 0);
         }
         else if (!strcmp(cmd, "gemcheck")) {   /* back in GEM: no text left */
-            char t[25 * 81 + 1];
+            static char t[25 * 242 + 1];
             screen_text(t);
             if (strstr(t, "Command") || strstr(t, "BIOS")) {
                 printf("FAIL: still on the console\n%s\n", t);
@@ -812,6 +1000,22 @@ int main(int argc, char **argv)
                 unescape(t + 1);
                 for (char *c = t + 1; *c; c++) ser_in[p][ser_inh[p]++] = *c;
             }
+        } else if (!strcmp(cmd, "hermes")) hermes = 1;
+        else if (!strcmp(cmd, "serrate")) {      /* serrate PORT BAUD [nohs] */
+            int p = (atoi(rest) - 1) & 1;
+            sline[p].rate = atoi(strchr(rest, ' ') + 1);
+            sline[p].nohs = strstr(rest, "nohs") != NULL;
+        } else if (!strcmp(cmd, "serseq")) {     /* serseq PORT N */
+            int p = (atoi(rest) - 1) & 1, n = atoi(strchr(rest, ' ') + 1);
+            for (int i = 0; i < n; i++) ser_in[p][ser_inh[p]++] = 'A' + i % 26;
+        } else if (!strcmp(cmd, "serpipe")) {    /* serpipe PORT COMMAND */
+            ser_pipe((atoi(rest) - 1) & 1, strchr(rest, ' ') + 1);
+        } else if (!strcmp(cmd, "serwait")) {    /* serwait PORT: it must end well */
+            int p = (atoi(rest) - 1) & 1, st = 0, k = 0;
+            while (waitpid(pipe_pid[p], &st, WNOHANG) == 0 && k++ < 30000) run_cycles(MS(20));
+            if (k > 30000 || st) { printf("SERWAIT failed: status %X\n", st); failed = 1; }
+            ser_pump();
+            close(pipe_fd[p]); pipe_fd[p] = -1;
         } else if (!strcmp(cmd, "serhold")) {    /* serhold PORT 0|1 */
             int p = atoi(rest) - 1;
             ser_hold[p & 1] = atoi(strchr(rest, ' ') + 1);
@@ -858,7 +1062,7 @@ int main(int argc, char **argv)
             int ms = atoi(sp + 1);
             *sp = 0;
             unescape(rest);
-            static char t[25 * 82 + 1];
+            static char t[25 * 242 + 1];
             uint64_t end = now() + MS(ms);
             for (;;) {
                 screen_text(t);
@@ -872,8 +1076,12 @@ int main(int argc, char **argv)
                 }
                 run_cycles(MS(20));
             }
+        } else if (!strcmp(cmd, "expectnot")) {  /* TEXT must not be there */
+            static char t[25 * 242 + 1];
+            screen_text(t);
+            if (strstr(t, rest)) { printf("EXPECT FAILED: found \"%s\"\n", rest); print_screen(); failed = 1; }
         } else if (!strcmp(cmd, "expect")) {
-            static char t[25 * 82 + 1];
+            static char t[25 * 242 + 1];
             unescape(rest);
             screen_text(t);
             if (!strstr(t, rest)) { printf("EXPECT FAILED: \"%s\"\n", rest); print_screen(); failed = 1; }

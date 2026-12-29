@@ -1,0 +1,65 @@
+# KERMIT: transfers over SER1 with test/kermit_peer.py at the other end
+disk 0 test/boot.img
+disk 1 test/kermit.img
+start 0xF0000
+wait A> 5000
+type B:\n
+run 2000
+# clean line, CRC
+serpipe 1 KLOG=build/kermit/s1.log python3 test/kermit_peer.py recv build/kermit/out
+type A:KERMIT S BIN.DAT\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+serpipe 1 KLOG=build/kermit/r1.log python3 test/kermit_peer.py send build/kermit/in/TEXT.TXT build/kermit/in/BIN.DAT
+type A:KERMIT R\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+# one packet in 7 damaged or lost
+serpipe 1 KLOG=build/kermit/s2.log python3 test/kermit_peer.py -e 7 recv build/kermit/noise
+type A:KERMIT S BIN.DAT\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+serpipe 1 KLOG=build/kermit/r2.log python3 test/kermit_peer.py -e 7 -c 2 send build/kermit/in/BIN.DAT
+type A:KERMIT R\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+# 7 bits, even parity, no repeat counts, checks 1
+serpipe 1 KLOG=build/kermit/s3.log python3 test/kermit_peer.py -p -n -c 1 recv build/kermit/seven
+type A:KERMIT S -P E BIN.DAT\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+serpipe 1 KLOG=build/kermit/r3.log python3 test/kermit_peer.py -p -c 1 send build/kermit/in/BIN.DAT
+type A:KERMIT R -P E\n
+serwait 1
+wait Done 60000
+run 1000
+screen
+# client: the other side is the server; finish it
+serpipe 1 KLOG=build/kermit/g.log python3 test/kermit_peer.py serve build/kermit/in
+type A:KERMIT G -O TEXT.TXT\n
+run 20000
+screen
+expect Done
+type A:KERMIT F\n
+serwait 1
+run 3000
+# server: the other side asks for a file, then finishes it
+type A:KERMIT X\n
+wait Server 5000
+serpipe 1 KLOG=build/kermit/x.log python3 test/kermit_peer.py get build/kermit/got BIN.DAT
+serwait 1
+serpipe 1 KLOG=build/kermit/f.log python3 test/kermit_peer.py finish
+serwait 1
+run 3000
+screen
+save 1 test/out_kermit.img

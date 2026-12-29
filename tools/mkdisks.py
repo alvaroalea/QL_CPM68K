@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 mkdisks.py [OUTDIR] - builds CP/M-68K disk images (720K, QL format) from the
 folders in disks/: every file in disks/NN-name/ goes to build/disks/NN-name.img

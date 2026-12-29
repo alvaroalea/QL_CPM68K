@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 mkqldisk.py - create a QDOS 720K (QL5A, level 1) floppy image, raw sector
 order (cylinder, side, sector 1..9), as written by FORMAT flp1_ on a

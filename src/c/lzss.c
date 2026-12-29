@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Alvaro Alea */
 /*
  * LZSS.C - LZSS file compressor / decompressor for CP/M-68K (Alcyon C)
  *
@@ -17,8 +19,6 @@
  *
  * CP/M files are a multiple of 128 bytes: the original is padded (by the
  * file system, with ^Z) and the extra bytes are compressed with the rest.
- *
- * Public domain.
  */
 #include <stdio.h>
 

@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; con.s - console output: 80x25 characters on the QL mode 4 screen
 ;
@@ -12,6 +14,14 @@
 ;   right left)  ESC H home  ESC E / ESC * clear  ESC J clear to end of
 ;   screen  ESC K / ESC T clear to end of line  ESC L insert line
 ;   ESC M delete line  ESC p / ESC q reverse video on / off
+;   ESC ) / ESC ( highlight colour on / off (ADM-31, Televideo)
+;   and the rest of the Heath H19's: ESC I up, scrolling down at the top
+;   ESC l clear line  ESC o clear line up to the cursor  ESC b clear screen up
+;   to the cursor  ESC j / ESC k save / restore cursor  ESC x n / ESC y n modes
+;   (ignored)
+; Characters $80-$BF are the QL's (accented letters, or Greek), in the font of
+; the configuration block. The three colours (paper, ink, highlight; reverse
+; video uses the highlight one) come from there too.
 ; =============================================================================
 
 COLS            equ     80
@@ -27,7 +37,45 @@ con_init:
         clr.w   esc_state
         clr.b   inverse
         clr.b   cur_vis
+        bsr     set_colours
         bra     cls
+
+; ---- work out the plane masks of the configured ink, highlight and paper
+; (colours: bit 1 = green, bit 0 = red)
+set_colours:
+        movem.l d0-d3/a0,-(sp)
+        move.b  cfg_paper,d1
+        moveq   #1,d3
+        bsr     .bit                    ; red
+        move.w  d2,col_br
+        moveq   #2,d3
+        bsr     .bit                    ; green
+        move.w  d2,col_bg
+        clr.b   d2                      ; green byte, red byte
+        move.b  col_br,d0
+        move.b  d0,d2
+        move.w  d2,col_fill
+        move.w  d2,col_fill+2
+        lea     col_ag,a0
+        move.b  cfg_ink,d1
+        bsr     .ink
+        move.b  cfg_hi,d1
+        bsr     .ink
+        movem.l (sp)+,d0-d3/a0
+        rts
+.ink    move.b  cfg_paper,d0            ; (glyph & ag ^ bg: the difference)
+        eor.b   d0,d1
+        moveq   #2,d3
+        bsr     .bit
+        move.w  d2,(a0)+
+        moveq   #1,d3
+        bsr     .bit
+        move.w  d2,(a0)+
+        rts
+.bit    and.b   d1,d3                   ; d2 = $FFFF if the colour has it
+        sne     d2
+        ext.w   d2
+        rts
 
 ; ---- BIOS 2: console status
 f_const:
@@ -41,8 +89,11 @@ f_const:
 
 ; ---- BIOS 3: console input (waits; dirty disk buffers are written while idle)
 f_conin:
-        bsr     flush_all
-        bsr     cursor_on
+        bsr     flush_idle
+        beq.s   .nofl
+        lea     msg_werr(pc),a0
+        bsr     puts
+.nofl   bsr     cursor_on
 .wait   move.w  kb_head,d1
         cmp.w   kb_tail,d1
         bne.s   .got
@@ -66,6 +117,8 @@ conout:
         cmp.b   #$20,d0
         blo.s   .ctrl
         cmp.b   #$7F,d0
+        beq     .done
+        cmp.b   #$C0,d0
         bhs     .done
         bsr     put_printable
         bra     .done
@@ -190,13 +243,69 @@ esc_seq:
         bra     .x
 .p      cmp.b   #'p',d0
         bne.s   .q
-        st      inverse
+        bset    #0,inverse
         bra     .x
 .q      cmp.b   #'q',d0
-        bne     .x
-        clr.b   inverse
+        bne.s   .hi
+        bclr    #0,inverse
         bra     .x
-.args   cmp.w   #2,d1                   ; row
+.hi     cmp.b   #')',d0
+        bne.s   .hio
+        bset    #1,inverse
+        bra     .x
+.hio    cmp.b   #'(',d0
+        bne.s   .i
+        bclr    #1,inverse
+        bra     .x
+.i      cmp.b   #'I',d0
+        bne.s   .el
+        tst.w   cur_y
+        beq.s   .rsc
+        subq.w  #1,cur_y
+        bra     .x
+.rsc    move.w  cur_x,-(sp)
+        bsr     ins_line
+        move.w  (sp)+,cur_x
+        bra     .x
+.el     cmp.b   #'l',d0
+        bne.s   .o
+        move.w  cur_y,d1
+        bsr     clr_row
+        clr.w   cur_x
+        bra     .x
+.o      cmp.b   #'o',d0
+        bne.s   .b
+        bsr     clr_bol
+        bra     .x
+.b      cmp.b   #'b',d0
+        bne.s   .sv
+        bsr     clr_bol
+        move.w  cur_y,d1
+.bl     subq.w  #1,d1
+        bmi     .x
+        bsr     clr_row
+        bra.s   .bl
+.sv     cmp.b   #'j',d0
+        bne.s   .rs
+        move.w  cur_x,sav_x
+        move.w  cur_y,sav_y
+        bra     .x
+.rs     cmp.b   #'k',d0
+        bne.s   .md
+        move.w  sav_x,cur_x
+        move.w  sav_y,cur_y
+        bra     .x
+.md     cmp.b   #'x',d0
+        beq.s   .md1
+        cmp.b   #'y',d0
+        bne     .x
+.md1    move.w  #4,esc_state
+        bra     .x
+.args   cmp.w   #4,d1                   ; ESC x n / ESC y n: ignore n
+        bne.s   .row
+        clr.w   esc_state
+        bra     .x
+.row    cmp.w   #2,d1                   ; row
         bne.s   .col
         sub.w   #32,d0
         bpl.s   .r1
@@ -258,15 +367,23 @@ linefeed:
 .scroll moveq   #0,d1                   ; scroll from row 0
         bra     scroll_up_from
 
-; ---- draw character d0 at column d1, row d2; d3.b <> 0 = reverse video
+; ---- draw character d0 at column d1, row d2; d3.b = attributes: bit 0
+; reverse video, bit 1 highlight. Both use the highlight colour.
 draw_char:
+        cmp.w   #$80,d0
+        blo.s   .low
+        cmp.w   #$C0,d0
+        bhs.s   .low
+        sub.w   #$80,d0
+        lea     font_hi,a1
+        bra.s   .gl
+.low    lea     font,a1
         sub.w   #$1F,d0
         bcs.s   .blank
         cmp.w   #$60,d0
-        bls.s   .inr
+        bls.s   .gl
 .blank  moveq   #1,d0                   ; space
-.inr    lea     font,a1
-        mulu    #9,d0
+.gl     mulu    #9,d0
         add.w   d0,a1
         move.w  d1,d4
         mulu    #6,d4                   ; pixel x
@@ -282,21 +399,72 @@ draw_char:
         lsr.w   d5,d6
         not.w   d6                      ; keep mask
         moveq   #CELLH-1,d7
+        lea     col_ag,a2
+        tst.b   d3
+        beq.s   .nohi
+        addq.l  #4,a2
+.nohi   move.w  (a2)+,d0                ; green mask
+        move.w  (a2),d4                 ; red mask
+        tst.w   col_fill
+        bne     draw_col
+        ; paper black
 .row    moveq   #0,d1
         cmp.w   #CELLH-1,d7
         beq.s   .last                   ; first row blank (font has no gap)
         move.b  (a1)+,d1
-.last   tst.b   d3
+.last   btst    #0,d3
         beq.s   .norm
         not.b   d1
 .norm   and.w   #$FC,d1
         lsl.w   #8,d1
         lsr.w   d5,d1
+        move.w  d1,a2
+        and.w   d0,d1
         movep.w 0(a0),d2
         and.w   d6,d2
         or.w    d1,d2
         movep.w d2,0(a0)                ; green
+        move.w  a2,d1
+        and.w   d4,d1
+        movep.w 1(a0),d2
+        and.w   d6,d2
+        or.w    d1,d2
         movep.w d2,1(a0)                ; red
+        lea     LINEB(a0),a0
+        dbra    d7,.row
+        rts
+
+; the same with any paper
+draw_col:
+        not.w   d6                      ; the pixels of the cell
+.row    moveq   #0,d1
+        cmp.w   #CELLH-1,d7
+        beq.s   .last
+        move.b  (a1)+,d1
+.last   btst    #0,d3
+        beq.s   .norm
+        not.b   d1
+.norm   and.w   #$FC,d1
+        lsl.w   #8,d1
+        lsr.w   d5,d1
+        move.w  d1,a2
+        and.w   d0,d1
+        move.w  col_bg,d2
+        eor.w   d2,d1
+        movep.w 0(a0),d2                ; the cell bits of d1, the rest of d2
+        eor.w   d2,d1
+        and.w   d6,d1
+        eor.w   d2,d1
+        movep.w d1,0(a0)                ; green
+        move.w  a2,d1
+        and.w   d4,d1
+        move.w  col_br,d2
+        eor.w   d2,d1
+        movep.w 1(a0),d2
+        eor.w   d2,d1
+        and.w   d6,d1
+        eor.w   d2,d1
+        movep.w d1,1(a0)                ; red
         lea     LINEB(a0),a0
         dbra    d7,.row
         rts
@@ -336,6 +504,8 @@ cursor_xor:
 .row    movep.w 0(a0),d1
         eor.w   d3,d1
         movep.w d1,0(a0)
+        movep.w 1(a0),d1
+        eor.w   d3,d1
         movep.w d1,1(a0)
         lea     LINEB(a0),a0
         dbra    d0,.row
@@ -343,9 +513,12 @@ cursor_xor:
         rts
 
 ; ---- clear screen and home
-cls:    lea     SCREEN,a0
-        move.w  #$8000/16-1,d0
+cls_black:                              ; (graphics: colour 0 is black)
         moveq   #0,d1
+        bra.s   clsc
+cls:    move.l  col_fill,d1
+clsc:   lea     SCREEN,a0
+        move.w  #$8000/16-1,d0
 .c      move.l  d1,(a0)+
         move.l  d1,(a0)+
         move.l  d1,(a0)+
@@ -362,7 +535,7 @@ clr_row:
         lea     SCREEN,a0
         add.l   d1,a0
         move.w  #ROWB/16-1,d0
-        moveq   #0,d1
+        move.l  col_fill,d1
 .c      move.l  d1,(a0)+
         move.l  d1,(a0)+
         move.l  d1,(a0)+
@@ -385,6 +558,20 @@ clr_eol:
         addq.w  #1,d4
         cmp.w   #COLS,d4
         blo.s   .llx
+        rts
+
+; ---- clear from the start of the line to the cursor, included
+clr_bol:
+        bsr     clamp_x
+        move.w  cur_x,d4
+.llx    move.w  d4,d1
+        move.w  cur_y,d2
+        moveq   #' ',d0
+        moveq   #0,d3
+        move.w  d4,-(sp)
+        bsr     draw_char
+        move.w  (sp)+,d4
+        dbra    d4,.llx
         rts
 
 ; ---- scroll rows d1+1..24 up one row, clear row 24

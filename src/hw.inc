@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Copyright (C) 2026 Alvaro Alea
 ; =============================================================================
 ; hw.inc - Sinclair QL + Trump Card + QICT OS card hardware definitions
 ; =============================================================================

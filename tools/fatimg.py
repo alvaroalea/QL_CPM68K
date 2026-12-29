@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 fatimg.py - FAT12 disk images (MS-DOS / Atari ST layout) for GEMDOS
 

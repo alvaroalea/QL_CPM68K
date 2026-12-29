@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """
 build.py - build CP/M-68K for the Sinclair QL (Trump Card + QICT OS card)
 
@@ -6,7 +8,7 @@ build.py - build CP/M-68K for the Sinclair QL (Trump Card + QICT OS card)
   2. assemble the BIOS (src/bios.s) right after it, at the top of 1MB
   3. assemble the QDOS loader (src/loader.s) with the system image inside
   4. write build/cpm68k_bin (loader+image), build/boot (SuperBASIC) and
-     build/cpm68k_boot.img (720K QL5A disk image with both + DRI tools)
+     (make then compiles src/c and makes build/cpm68k_boot.img: mkdist.py)
 
 Usage: build.py [--rom QLROM]   (the font is taken from a QL ROM image)
 """
@@ -91,18 +93,6 @@ def build_cpm(base, cpm_size):
     return image, s, b
 
 
-def font_from_rom(rom):
-    """QL ROM font: header $1F,$60 then 97 chars x 9 bytes ('A' known)."""
-    d = open(rom, 'rb').read()
-    A = bytes([0x38, 0x44, 0x44, 0x7C, 0x44, 0x44, 0x44, 0x00, 0x00])
-    for i in range(len(d) - 900):
-        if d[i] == 0x1F and d[i + 1] == 0x60:
-            f = d[i + 2:i + 2 + 97 * 9]
-            if f[(0x41 - 0x1F) * 9:(0x42 - 0x1F) * 9] == A:
-                return f
-    raise SystemExit('font not found in ' + rom)
-
-
 def write_inc(path, syms):
     with open(path, 'w') as f:
         for k, v in syms.items():
@@ -115,7 +105,7 @@ def main():
         '~/kicad/QL_Ordago/ref/Minerva_1.98a1.bin'))
     a = ap.parse_args()
     os.makedirs(BUILD, exist_ok=True)
-    open(os.path.join(BUILD, 'font.bin'), 'wb').write(font_from_rom(a.rom))
+    run([sys.executable, os.path.join(HERE, 'mkkeys.py'), a.rom, BUILD])
 
     # the system is built at three addresses: the differences give the
     # relocation table, and the loader moves it to the top of the RAM found
@@ -159,8 +149,6 @@ def main():
         f.write('120 LBYTES flp1_cpm68k_bin,a\n')
         f.write('130 CALL a\n')
         f.write('140 PRINT "CP/M-68K: QICT OS card not found"\n')
-    subprocess.run([sys.executable, os.path.join(HERE, 'mkdist.py'),
-                    os.path.join(BUILD, 'cpm68k_boot.img')], check=True)
 
 
 if __name__ == '__main__':

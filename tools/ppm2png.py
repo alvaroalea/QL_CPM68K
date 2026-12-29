@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Alvaro Alea
 """ppm2png.py IN.ppm OUT.png [scale] - tiny converter for emulator dumps"""
 import struct, sys, zlib
 d = open(sys.argv[1], 'rb').read()
