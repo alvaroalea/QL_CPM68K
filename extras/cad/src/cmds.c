@@ -735,6 +735,10 @@ void c_list()
         int i;
 
         if (select_((ENT ***) 0) < 1) return;
+        for (i = 0; i < nsel; i++) {            /* (here, not over the text) */
+                sel[i]->fl &= ~F_SEL;
+                if (vis(sel[i])) v_hilite(sel[i], 0);
+        }
         u_text();
         for (i = 0; i < nsel && !cancelled; i++) list1(sel[i]);
 }
@@ -861,7 +865,7 @@ void c_files()
                         for (k = slen(dta + 30); k < 13; k++) dta[30 + k] = ' ';
                         dta[43] = 0;
                         pr("%s   ", dta + 30);
-                        if (!(++i % 6)) { pr("\n"); u_more(); if (cancelled) return; }
+                        if (!(++i % (COLS / 16))) { pr("\n"); u_more(); if (cancelled) return; }
                 }
                 pr("\n%d files", i);
         }
@@ -1148,7 +1152,6 @@ static void mainmenu()
 
         for (;;) {
                 cancelled = 0;
-                u_text();
                 pr("\n\n\n\n        C A D  -  2D drawing for CP/M-68K on the Sinclair QL\n\nMain Menu\n");
                 pr("\n    0.  Exit\n    1.  Begin a NEW drawing\n    2.  Edit an EXISTING drawing");
                 pr("\n    6.  File Utilities\n");
@@ -1163,12 +1166,13 @@ static void mainmenu()
                         dwgname[0] = 0;
                         if (k == G_STR) scpy(dwgname, addext(n, ".DXF"), 20);
                         editor();
+                        u_fresh();
                         break;
                 case 2:
                         if (dwgname[0]) pr("\nEnter NAME of drawing <%s>: ", dwgname); else pr(prompt1);
                         k = getstr("", n, 24);
                         if (k == G_CAN || (k == G_NUL && !dwgname[0])) continue;
-                        if (opendwg(k == G_NUL ? dwgname : n)) editor();
+                        if (opendwg(k == G_NUL ? dwgname : n)) { editor(); u_fresh(); }
                         break;
                 case 6: c_files(); break;
                 }
@@ -1200,8 +1204,8 @@ int main(int argc, char *bp)
         }
         k_mode(1);
         v_open();
-        s_clr(0, 256, 64, 0);
         v_init();
+        u_fresh();
         newdwg();
         v_loadshx(&style[0]);
         if (!style[0].shx || !v_fontok()) pr("SIMPLEX.SHX is not here: there will be no texts.\n");
@@ -1209,8 +1213,7 @@ int main(int argc, char *bp)
         while (*p > ' ' && k < 20) n[k++] = *p++;
         n[k] = 0;
         if (k && p <= bp + 0x81 + (uc) bp[0x80]) {
-                u_text();
-                if (opendwg(n)) editor();
+                if (opendwg(n)) { editor(); u_fresh(); }
         }
         mainmenu();
         v_close();

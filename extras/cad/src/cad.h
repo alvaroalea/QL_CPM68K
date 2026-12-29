@@ -8,20 +8,28 @@ typedef unsigned char uc;
 typedef unsigned int ui;
 typedef unsigned long ul;
 
-/* the screen (cadasm.s has the same) */
+/* the screen, as GSX says (v_open), and what is on it (v_layout): the size of
+ * the letter of GSX rules the lines of text, the menu and the drawing area */
+extern int scrw, scrh;                  /* pixels */
+extern int wx1, wy0, wy1;               /* the drawing area */
+extern int cw, chh, tcols, trows, cmdy; /* cell of the letter in use */
+extern int menx, menn;
+extern double asp;                      /* width / height of a pixel */
 #define WX0 0
-#define WX1 463
-#define WY0 9
-#define WY1 238
-#define WCX 232
-#define WCY 124
-#define ASP 0.67142857142857143         /* pixel: 470 x 700 (src/gsx.s) */
-#define CMDY 240                        /* the two lines of commands */
-#define COLS 102                        /* characters of 5x8 in a line */
-#define ROWS 32
-#define MENX 465                        /* menu at the right: 9 characters */
+#define WX1 wx1
+#define WY0 wy0
+#define WY1 wy1
+#define WCX ((WX1 + 1) >> 1)
+#define WCY ((WY0 + WY1 + 1) >> 1)
+#define ASP asp
+#define CMDY cmdy                       /* the two lines of commands */
+#define COLS tcols                      /* characters in a line */
+#define ROWS trows
+#define HCOL 130                        /* no more than these */
+#define HROW 32
+#define MENX menx                       /* menu at the right: 9 characters */
 #define MENW 9
-#define MENN 28
+#define MENN menn
 
 /* ---- the drawing: records one after another, all of them (ENT, data).
  * ulev = commands done. A record is there if born <= ulev and not
@@ -78,15 +86,14 @@ typedef struct { double a, b, c, d, tx, ty, s, rot; int mir; double phi; } TR;
 extern int xf_pt(double *p, XF *x, long *out);
 extern void v_seg(long *a, long *b);
 extern int isin(ui a);
-extern void s_text(int x, int y, char *s, int n, int att);
-extern void s_clr(int y, int rows, int groups, int v);
-extern void s_copy(long *to, long *from);
+extern void s_clear(void);
+extern int s_save(void), s_rest(void);
 extern void s_cross(int x, int y);
 extern void s_xline(int x0, int y0, int x1, int y1);
 extern void gsx_go(long *pb);
 extern int k_get(void), k_shift(void), v_clip(long *p);
 extern long k_ticks(void);
-extern void s_scroll(void);
+extern int s_scroll(int n);
 extern void k_idle(void), k_bell(void), k_mode(int on), con_reset(void), con_puts(char *s), digs8(char *b, long v);
 extern int m_ok(void), m_load(char *fcb);
 extern void m_guard(void), m_end(void);
@@ -150,6 +157,8 @@ extern ENT *first(void), *more(ENT *e);
 #define EACH(e) for (e = first(); e; e = more(e))
 
 /* view.c */
+extern void s_text(int x, int y, char *s, int n, int att);
+extern void v_font(int big), v_layout(void);
 extern double vcx, vcy, vsc, vdir[3], vax[3], vay[3], lim[4];
 extern VM vm0;
 extern int dlok, fcol, vbad;
@@ -181,7 +190,8 @@ extern int textscr, coords, scripting, cancelled;
 extern double lastpt[3];
 extern int osmode, aperture, pickbox;
 extern void u_puts(char *s), u_status(void), u_menu(char *page), u_graph(void), u_text(void);
-extern void u_init(void), u_more(void);
+extern void u_init(void), u_more(void), u_fresh(void);
+extern int inmenu;
 extern int u_key(void);         /* a key is waiting that means cancel? */
 extern int getln(char *prompt, int flags, double *base, double *pt);
 #define I_STR 1         /* blanks are text */

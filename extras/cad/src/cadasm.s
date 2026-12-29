@@ -5,7 +5,6 @@
 ;
 ;   _xf_pt    point of the drawing (doubles) -> pixel (longs)
 ;   _v_seg    segment: clip it and put it in the polyline for GSX, or test it
-;   _s_...    the screen without GSX: 5x8 text, cross hair, XOR lines, copies
 ;   _k_...    keyboard (BIOS 42)
 ;   _m_...    driver of the mouse (MOUSE.SYS, the ones of GEM: gem/src/mouse)
 ;   _gsx_go   call of GSX
@@ -13,12 +12,6 @@
 ; =============================================================================
         include "cpmdefs.inc"
 
-SCREEN  equ     $20000
-SBPL    equ     128
-WX1     equ     463                     ; the drawing area (cad.h: the same)
-WY0     equ     9
-WY1     equ     238
-WGRP    equ     58                      ; its width in words
 
 ; ---- int xf_pt(double *p, XF *x, long *out): 1 if it is too far away.
 ; XF: 6 coefficients (x->px, x->py, y->px ...), each one mantissa.l,
@@ -384,231 +377,6 @@ sintab: include "sintab.inc"
 ; =============================================================================
 ; the screen
 ; =============================================================================
-; ---- void s_text(int x, int y, char *s, int n, int att): n characters of 5x8
-; (blanks after the end of s). att 0 white, 1 inverse, 2 green, 3 red
-_s_text:
-        movem.l d2-d7/a2-a5,-(sp)
-        movem.w 44(sp),d0-d1
-        move.l  48(sp),a2
-        move.w  52(sp),d7
-        move.w  54(sp),d6
-        lsl.w   #7,d1
-        ext.l   d1
-        add.l   #SCREEN,d1
-        move.l  d1,a3                   ; first row
-        moveq   #-1,d5                  ; planes: high byte green, low red
-        subq.w  #2,d6
-        blt.s   .c
-        move.w  #$FF00,d5
-        tst.w   d6
-        beq.s   .c
-        move.w  #$00FF,d5
-.c      subq.w  #1,d7
-        bmi     .x
-.ch     moveq   #0,d1
-        tst.b   (a2)
-        beq.s   .sp
-        move.b  (a2)+,d1
-        sub.w   #32,d1
-        bcs.s   .q
-        cmp.w   #95,d1
-        bls.s   .sp
-.q      moveq   #'?'-32,d1
-.sp     lsl.w   #3,d1
-        lea     font5(pc),a1
-        add.w   d1,a1
-        move.w  d0,d2                   ; column
-        lsr.w   #3,d2
-        add.w   d2,d2
-        lea     0(a3,d2.w),a0
-        moveq   #7,d3
-        and.w   d0,d3                   ; shift
-        move.w  #$F800,d4
-        lsr.w   d3,d4
-        not.w   d4                      ; what stays
-        move.w  d4,a4
-        moveq   #7,d2
-.row    moveq   #0,d1
-        move.b  (a1)+,d1
-        cmp.w   #-1,d6                  ; (1 - 2)
-        bne.s   .ni
-        eor.b   #$F8,d1
-.ni     lsl.w   #8,d1
-        lsr.w   d3,d1
-        move.w  d1,a5
-        lsr.w   #8,d1                   ; first group
-        move.w  a4,d4
-        lsr.w   #8,d4
-        and.b   d4,(a0)
-        and.b   d4,1(a0)
-        tst.w   d5
-        bpl.s   .n1
-        or.b    d1,(a0)
-.n1     tst.b   d5
-        beq.s   .n2
-        or.b    d1,1(a0)
-.n2     cmp.w   #3,d3                   ; second one?
-        bls.s   .nr
-        move.w  a4,d4
-        move.w  a5,d1
-        and.b   d4,2(a0)
-        and.b   d4,3(a0)
-        tst.w   d5
-        bpl.s   .n3
-        or.b    d1,2(a0)
-.n3     tst.b   d5
-        beq.s   .nr
-        or.b    d1,3(a0)
-.nr     lea     SBPL(a0),a0
-        dbra    d2,.row
-        addq.w  #5,d0
-        dbra    d7,.ch
-.x      movem.l (sp)+,d2-d7/a2-a5
-        rts
-font5:  include "font5x8.inc"
-        even
-
-; ---- void s_clr(int y, int rows, int groups, int v): rows from the left edge
-_s_clr: movem.w 4(sp),d0-d1
-        move.l  d2,-(sp)
-        lsl.w   #7,d0
-        ext.l   d0
-        add.l   #SCREEN,d0
-        move.l  d0,a0
-        bra.s   .e
-.r      move.l  a0,a1
-        move.w  12(sp),d0
-        move.w  14(sp),d2
-        bra.s   .ge
-.g      move.w  d2,(a1)+
-.ge     dbra    d0,.g
-        lea     SBPL(a0),a0
-.e      dbra    d1,.r
-        move.l  (sp)+,d2
-        rts
-
-; ---- void s_copy(long *to, long *from): 32K, to or from the screen
-_s_copy:
-        move.l  4(sp),a0
-        move.l  8(sp),a1
-        movem.l d2-d7/a2-a4,-(sp)
-        move.w  #32768/40-1,d0
-.l      movem.l (a1)+,d1-d7/a2-a4
-        movem.l d1-d7/a2-a4,(a0)
-        lea     40(a0),a0
-        dbra    d0,.l
-        moveq   #1,d0                   ; (the 8 bytes left)
-.r      move.l  (a1)+,(a0)+
-        dbra    d0,.r
-        movem.l (sp)+,d2-d7/a2-a4
-        rts
-
-; ---- void s_scroll(void): all the screen, 8 lines up
-_s_scroll:
-        pea     SCREEN+8*SBPL
-        pea     SCREEN
-        bsr     _s_copy
-        addq.l  #8,sp
-        clr.w   -(sp)
-        move.w  #64,-(sp)
-        move.w  #8,-(sp)
-        move.w  #248,-(sp)
-        bsr     _s_clr
-        addq.l  #8,sp
-        rts
-
-; ---- void s_cross(int x, int y): cross hair of the size of the drawing area,
-; XOR (twice: nothing)
-_s_cross:
-        movem.w 4(sp),d0-d1
-        lsl.w   #7,d1
-        ext.l   d1
-        add.l   #SCREEN,d1
-        move.l  d1,a0
-        moveq   #WGRP/2-1,d1
-.h      not.l   (a0)+
-        dbra    d1,.h
-        move.l  d2,-(sp)
-        move.w  d0,d1
-        lsr.w   #3,d1
-        add.w   d1,d1
-        lea     SCREEN+WY0*SBPL,a0
-        add.w   d1,a0
-        and.w   #7,d0
-        move.w  #$8080,d1
-        lsr.w   d0,d1
-        moveq   #127,d0
-        addq.l  #1,d0
-        move.w  #WY1-WY0,d2
-.v      eor.w   d1,(a0)
-        add.l   d0,a0
-        dbra    d2,.v
-        move.l  (sp)+,d2
-        rts
-
-; ---- void s_xline(int x0, int y0, int x1, int y1): XOR, inside the screen
-_s_xline:
-        movem.w 4(sp),d0-d1/a0-a1       ; (x1 and y1 in a0, a1)
-        movem.l d2-d7,-(sp)
-        move.w  a0,d2
-        move.w  a1,d3
-        moveq   #2,d6                   ; step in x: a group
-        sub.w   d0,d2                   ; dx
-        bpl.s   .xp
-        neg.w   d2
-        moveq   #-2,d6
-.xp     move.w  #SBPL,a1
-        sub.w   d1,d3                   ; dy
-        bpl.s   .yp
-        neg.w   d3
-        move.w  #-SBPL,a1
-.yp     lsl.w   #7,d1
-        ext.l   d1
-        add.l   #SCREEN,d1
-        move.l  d1,a0
-        move.w  d0,d1
-        lsr.w   #3,d1
-        add.w   d1,d1
-        add.w   d1,a0
-        and.w   #7,d0
-        move.w  #$8080,d1               ; the pixel
-        lsr.w   d0,d1
-        cmp.w   d3,d2
-        blo.s   .steep
-        move.w  d2,d4                   ; error
-        lsr.w   #1,d4
-        move.w  d2,d5
-.xl     eor.w   d1,(a0)
-        bsr.s   .step
-        sub.w   d3,d4
-        bpl.s   .xn
-        add.w   d2,d4
-        add.l   a1,a0
-.xn     dbra    d5,.xl
-        bra.s   .x
-.steep  move.w  d3,d4
-        lsr.w   #1,d4
-        move.w  d3,d5
-.yl     eor.w   d1,(a0)
-        sub.w   d2,d4
-        bpl.s   .yn
-        add.w   d3,d4
-        bsr.s   .step
-.yn     add.l   a1,a0
-        dbra    d5,.yl
-.x      movem.l (sp)+,d2-d7
-        rts
-.step   tst.w   d6
-        bmi.s   .left
-        ror.w   #1,d1                   ; both bytes are equal
-        bcc.s   .same
-        addq.l  #2,a0
-.same   rts
-.left   rol.w   #1,d1
-        bcc.s   .same
-        subq.l  #2,a0
-        rts
-
 ; =============================================================================
 ; GSX, keyboard, mouse
 ; =============================================================================
@@ -841,16 +609,18 @@ m_unhook:                               ; supervisor
 h_move: add.w   _mx,d2
         bpl.s   .a
         moveq   #0,d2
-.a      cmp.w   #511,d2
-        ble.s   .b
-        move.w  #511,d2
+.a      cmp.w   _scrw,d2
+        blt.s   .b
+        move.w  _scrw,d2
+        subq.w  #1,d2
 .b      move.w  d2,_mx
         add.w   _my,d3
         bpl.s   .c
         moveq   #0,d3
-.c      cmp.w   #255,d3
-        ble.s   .d
-        move.w  #255,d3
+.c      cmp.w   _scrh,d3
+        blt.s   .d
+        move.w  _scrh,d3
+        subq.w  #1,d3
 .d      move.w  d3,_my
         rts
 h_but:  move.w  m_butold,d1             ; only when they go down
@@ -880,6 +650,10 @@ _mx:
 _my:
         .space 2
 _mbut:
+        .space 2
+_scrw:
+        .space 2
+_scrh:
         .space 2
 _memtop:
         .space 4

@@ -235,9 +235,11 @@ Call (the same convention inherited by GEM's VDI):
 - Workstation: devices 1-10 are the screen. Open Workstation returns the 45
   INTOUT words and the 6 standard PTSOUT points. Pixel size: 470×700 µm, so
   circles come out round on screen.
-- Colours: index 0 black, 1 white, 2 red, 3 green. `vs_color` (14) converts
-  any RGB to the nearest QL colour and `vq_color` (26) returns the requested
-  or the actual RGB.
+- Colours: 8 indices, those of the GSX manual: 0 black, 1 red, 2 green, 3 blue, 4 cyan, 5 yellow,
+  6 magenta and 7 white. The QL only has 0, 1, 2 and 7; the others are shown with the nearest one
+  (blue and yellow, white; cyan, green; magenta, red). A higher index is 7. `vs_color` (14)
+  converts any RGB to the nearest QL colour and `vq_color` (26) returns the requested or the
+  actual RGB.
 - Primitives:
 
   | Opcode | Function |
@@ -252,6 +254,16 @@ Call (the same convention inherited by GEM's VDI):
 
 - Attributes: opcodes 12-25. Writing modes (32): replace, transparent, XOR
   and erase.
+- Fonts (21): 1 is the one of the console, 2 is one that the program loads. GSX has no
+  function for that, so the numbers of the GEM VDI are used: with `vst_load_fonts` (119)
+  the program gives in `contrl[7-8]` the address of a GEM `.FNT` that it has in its memory
+  (68000 order, one width of up to 8 pixels, up to 16 rows) and gets in `intout[0]` the
+  number of fonts added, 0 or 1. `vst_unload_fonts` (120) removes it; so do opening and
+  closing the workstation and the end of the program.
+- Copies: `vro_cpyfm` (109, also of the GEM VDI) copies a rectangle between the screen and
+  memory, or inside the screen. Only mode 3 (replace), between positions with the same x
+  modulo 8 and inside the forms. The coordinates are NDC, as in all of GSX; in memory, the top
+  left corner is the same as the one of the screen.
 - Escapes 1-19: the text console coexists with graphics on the same screen.
   2/3 enter and leave graphics mode; 18/19 show and hide the graphic cursor.
 - Input:
@@ -286,7 +298,7 @@ Details in [`extras/cad/README.md`](extras/cad/README.md) (in Spanish).
 | $020000-$027FFF | screen (console) |
 | $028000-$033B37 | BIOS buffers: 4 track caches, QL disk contexts, GSX |
 | $040000-system  | TPA (expansion RAM) |
-| top of RAM - 37K | DRI CCP+BDOS and BIOS with GSX-68K |
+| top of RAM - 44K | DRI CCP+BDOS and BIOS with GSX-68K |
 
 **Variable memory.** The loader looks for RAM in 16K blocks from $40000. It
 tests each block without losing its contents and reads it back after another

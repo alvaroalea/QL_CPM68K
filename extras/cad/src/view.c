@@ -27,7 +27,7 @@ static long dln, dlmax;
 static int bcol, blt;           /* of the polyline in vbuf */
 static int gcol = -1, glt = -1, gfst = -1, gfcol = -1;   /* what GSX has now */
 
-static int gc[16], gi[16], gp[520], go[64], gq[32];
+static int gc[16], gi[HCOL + 2], gp[520], go[64], gq[32];
 static long gpb[5];
 
 static void gsx(int op, int sub, int np, int ni)
@@ -40,6 +40,132 @@ static void gsx(int op, int sub, int np, int ni)
 
 static void gsx1(int op, int v) { gi[0] = v; gsx(op, 0, 0, 1); }
 
+/* the colours here: 0 black, 1 white, 2 red, 3 green. In GSX white is 7, or the
+ * highest one if there are less (monochrome: 1, and all are white) */
+static int gcolour[4] = { 0, 7, 1, 2 };
+
+/* writing mode: 1 replace, 2 transparent, 3 XOR. GSX may have only the first */
+static int gwm, hasinv, hasxor;
+static void wm(int m) { if (m != gwm) gsx1(32, gwm = m); }
+
+/* ---- the screen and its letters. GSX has font 1, the one of the console, and
+ * ours (5X8.FNT, a font of GEM) is given to it with the function of GEM 119.
+ * A GSX without it does nothing, and then all is done with font 1 */
+double asp;
+int wx1, wy0, wy1;
+int cw, chh, tcols, trows, cmdy, menx, menn;
+static int minch;               /* lowest letter, coordinates of GSX */
+static int fnum = 1;            /* the font of the drawing screen */
+static int base1, gtcol;        /* from the top of the cell to the base line */
+static int fnt[512];
+
+static void loadfnt()
+{
+        int n = go[10];         /* fonts that there are */
+
+        if (!f_open("5X8.FNT")) return;
+        if (f_read((char *) fnt, 1024) > 88) {
+                *(long *) (gc + 7) = (long) fnt;
+                go[0] = 0;
+                gsx(119, 0, 0, 1);
+                if (go[0] > 0) fnum = n + 1;
+        }
+        f_close_r();
+}
+
+/* pixels of a size of GSX */
+static int gsize(int v, int all) { return (int) (((long) v * all + 16384L) >> 15); }
+
+/* the letter: big, the one of the console, or ours */
+void v_font(int big)
+{
+        int n = big ? 1 : fnum, h;
+
+        go[0] = 0;
+        gsx1(21, n);
+        if (go[0] != n) fnum = 1;
+        gp[0] = 0; gp[1] = minch;
+        gsx(12, 0, 1, 0);
+        h = gsize(gq[1], scrh);
+        cw = gsize(gq[2], scrw); chh = gsize(gq[3], scrh);
+        base1 = chh - 1 - (chh - h) * 2 / 3;
+        tcols = scrw / cw; if (tcols > HCOL) tcols = HCOL;
+        trows = scrh / chh; if (trows > HROW) trows = HROW;
+        cmdy = scrh - chh - chh;
+}
+
+/* where the things are, with the letter in use */
+void v_layout()
+{
+        wy0 = chh + 1;
+        wy1 = cmdy - 2;
+        wx1 = ((scrw - MENW * cw - 1) & ~15) - 1;
+        menx = wx1 + 2;
+        menn = (wy1 - wy0) / chh;
+}
+
+/* ---- copies with the function 109 of GEM (vro_cpyfm). A GSX without it does
+ * nothing: hascopy = 0, and the screen is drawn again when it is needed */
+typedef struct { long addr; int w, h, wdw, std, planes, r[3]; } MFDB;
+static MFDB mscr, mmem;                 /* the screen; its copy */
+static int hascopy, planes;
+static void gpts(int *p, int n);
+
+static void cpy(MFDB *from, MFDB *to, int x0, int y0, int x1, int y1, int dy)
+{
+        int p[8];
+
+        p[0] = p[4] = x0; p[2] = p[6] = x1;
+        p[1] = y0; p[3] = y1; p[5] = y0 + dy; p[7] = y1 + dy;
+        gpts(p, 4);
+        *(long *) (gc + 7) = (long) from;
+        *(long *) (gc + 9) = (long) to;
+        gi[0] = 3;
+        gsx(109, 0, 4, 1);
+}
+
+/* memory for a copy of the screen, 0 = there cannot be one */
+static long savesize()
+{
+        long n = (long) ((scrw + 15) >> 4) * 2 * planes * scrh;
+
+        return hascopy && n <= 32768L ? n : 0;
+}
+
+int s_save()
+{
+        if (!mmem.addr) return 0;
+        cpy(&mscr, &mmem, 0, 0, scrw - 1, scrh - 1, 0);
+        return 1;
+}
+
+int s_rest()
+{
+        if (!mmem.addr) return 0;
+        cpy(&mmem, &mscr, 0, 0, scrw - 1, scrh - 1, 0);
+        return 1;
+}
+
+static void what_gsx()
+{
+        int t[16], i;
+
+        go[0] = 0; gsx1(32, 2); hasinv = go[0] == 2;
+        go[0] = 0; gsx1(32, 3); hasxor = go[0] == 3;
+        gsx1(32, gwm = 1);
+        mmem.addr = (long) t;                   /* 16 pixels of the screen, black */
+        mmem.w = 16; mmem.h = mmem.wdw = 1;
+        hascopy = 0;                            /* (as many planes as it takes) */
+        for (planes = 4; planes; planes--) {
+                for (i = 0; i < 16; i++) t[i] = 0x5A5A;
+                mscr.planes = mmem.planes = planes;
+                cpy(&mscr, &mmem, 0, 0, 15, 0, 0);
+                if (t[0] != 0x5A5A) { hascopy = 1; break; }
+        }
+        mmem.addr = 0;
+        mmem.w = scrw; mmem.h = scrh; mmem.wdw = (scrw + 15) >> 4;
+}
+
 /* open workstation: the screen in black */
 void v_open()
 {
@@ -47,42 +173,130 @@ void v_open()
 
         for (i = 0; i < 10; i++) gi[i] = 1;
         gsx(1, 0, 0, 10);
+        scrw = go[0] + 1; scrh = go[1] + 1;
+        asp = (double) go[3] / (double) go[4];
+        minch = gq[1];
+        loadfnt();
+        what_gsx();
         gsx1(18, 1);
-        gcol = glt = gfst = gfcol = -1;
+        gcol = glt = gfst = gfcol = gtcol = -1;
+        v_font(0);
+        v_layout();
 }
 
-void v_close() { gsx(2, 0, 0, 0); }
+void v_close()
+{
+        if (fnum > 1) gsx(120, 0, 0, 1);
+        gsx(2, 0, 0, 0);
+}
 
 /* pixels to the coordinates of GSX: n points of p in gp */
 static void gpts(int *p, int n)
 {
         register int *q = gp;
 
-        while (n--) { *q++ = *p++ << 6; *q++ = (255 - *p++) << 7; }
+        if (scrw == 512 && scrh == 256) {
+                while (n--) { *q++ = *p++ << 6; *q++ = (255 - *p++) << 7; }
+                return;
+        }
+        while (n--) {
+                *q++ = (int) ((((long) *p++ << 15) + scrw - 1) / scrw);
+                *q++ = (int) ((((long) (scrh - 1 - *p++) << 15) + scrh - 1) / scrh);
+        }
 }
 
-static void gline(int *p, int n, int col, int lt)
+static void gpoly(int *p, int n, int col, int lt)
 {
         if (lt != glt) gsx1(15, glt = lt);
-        if (col != gcol) gsx1(17, gcol = col);
+        if (col != gcol) { gsx1(17, gcolour[col]); gcol = col; }
         gpts(p, n);
         gsx(6, 0, n, 0);
+}
+
+static void gline(int *p, int n, int col, int lt) { wm(1); gpoly(p, n, col, lt); }
+
+/* a line in XOR: twice, nothing */
+void s_xline(int x0, int y0, int x1, int y1)
+{
+        int p[4];
+
+        if (!hasxor) return;
+        wm(3);
+        p[0] = x0; p[1] = y0; p[2] = x1; p[3] = y1;
+        gpoly(p, 2, 1, 1);
+}
+
+/* cross hair of the size of the drawing area, XOR */
+void s_cross(int x, int y)
+{
+        s_xline(WX0, y, WX1, y);
+        s_xline(x, WY0, x, WY1);
 }
 
 /* patterns: 0 solid, 1-6 the fill ones of GSX, 7-12 the hatches */
 char *hpat[NHPAT] = { "SOLID", "DOTS", "LIGHT", "HALF", "DENSE", "BRICK", "WEAVE",
         "VERT", "LINE", "ANSI31", "BACK", "NET", "ANSI37" };
 
-static void gfill(int *p, int n, int col, int st)
+static void gfattr(int col, int st)
 {
         if (st != gfst) {
                 gfst = st;
                 gsx1(23, st == 0 ? 1 : st < 7 ? 2 : 3);
                 if (st) gsx1(24, st < 7 ? st : st - 6);
         }
-        if (col != gfcol) gsx1(25, gfcol = col);
+        if (col != gfcol) { gsx1(25, gcolour[col]); gfcol = col; }
+}
+
+static void gfill(int *p, int n, int col, int st)
+{
+        wm(1);
+        gfattr(col, st);
         gpts(p, n);
         gsx(9, 0, n, 0);
+}
+
+static void bar(int x0, int y0, int x1, int y1, int col)
+{
+        int p[4];
+
+        wm(1);
+        gfattr(col, 0);
+        p[0] = x0; p[1] = y1; p[2] = x1; p[3] = y0;
+        gpts(p, 2);
+        gsx(11, 1, 2, 0);
+}
+
+void s_clear() { gsx(3, 0, 0, 0); }
+
+/* all the screen, n lines up. 0 = it cannot be done */
+int s_scroll(int n)
+{
+        if (!hascopy) return 0;
+        cpy(&mscr, &mscr, 0, n, scrw - 1, scrh - 1, -n);
+        bar(0, scrh - n, scrw - 1, scrh - 1, 0);
+        return 1;
+}
+
+/* n characters (blanks after the end of s), top left corner of the first cell.
+ * att 1: black on white, or red if GSX cannot write without the paper */
+void s_text(int x, int y, char *s, int n, int att)
+{
+        int p[2], c = 1;
+        register int i, *q;
+
+        if (n <= 0) return;
+        if (att) {
+                if (hasinv) {
+                        c = 0;
+                        bar(x, y, x + n * cw - 1, y + chh - 1, 1);
+                } else c = 2;
+        }
+        wm(c ? 1 : 2);
+        if (c != gtcol) { gsx1(22, gcolour[c]); gtcol = c; }
+        for (i = n, q = gi; i--; ) *q++ = *s ? *s++ : ' ';
+        p[0] = x; p[1] = y + base1;
+        gpts(p, 1);
+        gsx(8, 0, 1, n);
 }
 
 /* ---- the display list: words.
@@ -917,19 +1131,20 @@ void v_temp(ENT *e, int black)
 
 void v_frame()
 {
-        int y;
+        int p[4];
 
-        s_clr(0, 256, 64, 0);
-        s_clr(WY0 - 1, 1, 64, -1);
-        s_clr(WY1 + 1, 1, 64, -1);
-        for (y = WY0; y <= WY1; y += 8) s_xline(WX1 + 1, y, WX1 + 1, y + 7 > WY1 ? WY1 : y + 7);
+        s_clear();
+        p[0] = 0; p[2] = scrw - 1;
+        p[1] = p[3] = WY0 - 1; gline(p, 2, 1, 1);
+        p[1] = p[3] = WY1 + 1; gline(p, 2, 1, 1);
+        p[0] = p[2] = WX1 + 1; p[1] = WY0; gline(p, 2, 1, 1);
 }
 
 void v_grid()
 {
         double x, y, x0, y0, gx = gridsp[0], gy = gridsp[1], a[3], b[3];
         long p[2];
-        int n = 0, k;
+        int n = 0, k, gr[200];
 
         if (!grid || !plan) return;
         if (gx == 0.0) gx = snapsp[0];
@@ -941,16 +1156,17 @@ void v_grid()
         for (k = 0; k < 2; k++) { a[k] = dmax(a[k], lim[k]); b[k] = dmin(b[k], lim[k + 2]); }
         x0 = floor(a[0] / gx + 0.999) * gx;
         y0 = floor(a[1] / gy + 0.999) * gy;
-        gsx1(20, 1);
+        gsx1(20, gcolour[1]);
+        wm(1);
         a[2] = 0.0;
         for (y = y0; y <= b[1] + gy * 0.01; y += gy) for (x = x0; x <= b[0] + gx * 0.01; x += gx) {
                 a[0] = x; a[1] = y;
                 if (xf_pt(a, &vm0.x, p) || p[0] < WX0 || p[0] > WX1 || p[1] < WY0 || p[1] > WY1) continue;
-                gp[n + n] = (int) p[0] << 6;
-                gp[n + n + 1] = (255 - (int) p[1]) << 7;
-                if (++n == 200) { gsx(7, 0, n, 0); n = 0; }
+                gr[n + n] = (int) p[0];
+                gr[n + n + 1] = (int) p[1];
+                if (++n == 100) { gpts(gr, n); gsx(7, 0, n, 0); n = 0; }
         }
-        if (n) gsx(7, 0, n, 0);
+        if (n) { gpts(gr, n); gsx(7, 0, n, 0); }
 }
 
 void v_regen()
@@ -958,7 +1174,7 @@ void v_regen()
         ENT *e;
 
         v_set();
-        s_clr(WY0, WY1 - WY0 + 1, 58, 0);
+        bar(WX0, WY0, WX1, WY1, 0);
         dln = 0;
         dlok = 1;
         dlfull = 0;
@@ -975,7 +1191,7 @@ void v_redraw()
         int *p, t;
 
         if (!dlok) { v_regen(); return; }
-        s_clr(WY0, WY1 - WY0 + 1, 58, 0);
+        bar(WX0, WY0, WX1, WY1, 0);
         v_grid();
         for (p = dl; p < dl + dln; ) {
                 t = *p;
@@ -1072,13 +1288,14 @@ int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max)
 /* the memory: the list has a part of it, the drawing the rest */
 void v_init()
 {
-        long n = (memtop - bigbuf) / 5;
+        long n = (memtop - bigbuf) / 5, sv;
 
         if (n > 200000) n = 200000;
         n &= ~3L;
         dl = (int *) bigbuf;
         dlmax = n / 2;
-        arena = bigbuf + n + 32768;     /* (32K: a copy of the screen) */
+        if ((sv = savesize()) != 0) mmem.addr = (long) (bigbuf + n);
+        arena = bigbuf + n + sv;
         aend = arena;
         atop = (char *) ((long) memtop & ~3L);
         v_dir(0.0, 0.0, 1.0);

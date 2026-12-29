@@ -15,9 +15,12 @@
 ; (x*512/32768, y*256/32768, y still pointing up) and every PTSOUT pair
 ; is scaled back afterwards. The driver flips y when it touches the screen.
 ;
-; Device 1-10 = this screen. Colour indices 0-3 (0 black, 1 white, 2 red,
-; 3 green by default; vs_color maps any RGB to the nearest QL colour).
+; Device 1-10 = this screen. Colour indices 0-7, by default those of the manual:
+; 0 black, 1 red, 2 green, 3 blue, 4 cyan, 5 yellow, 6 magenta, 7 white. The
+; QL has only 0, 1, 2 and 7: the others, and any RGB of vs_color, are shown with
+; the nearest of them (blue, that would be black, white).
 ; The text console keeps working on the same screen (escapes 1-15).
+; Copies of rectangles: 109. Fonts: 1 = the one of the console; 2 = one that the program loads (119, 120).
 ; Input: locator = cross hair moved with the cursor keys (SHIFT = fast),
 ; choice = keys 1-9 / F1-F5, string = keyboard, no valuator, no tablet.
 ; =============================================================================
@@ -110,7 +113,17 @@ gsx_vdi:
         move.w  (a0),d0
         beq     .done
         cmp.w   #33,d0
+        bls     .known
+        cmp.w   #109,d0                 ; 109 -> 36
+        bne.s   .n109
+        moveq   #36,d0
+        bra.s   .known
+.n109   sub.w   #119-34,d0              ; 119, 120 -> 34, 35
+        cmp.w   #34,d0
+        blo     .done
+        cmp.w   #35,d0
         bhi     .done
+.known
         tst.b   g_open
         bne     .call
         cmp.w   #1,d0                   ; only open workstation when closed
@@ -162,6 +175,8 @@ gsx_tab:
         dc.w    vrq_locator-gsx_tab,vrq_valuator-gsx_tab
         dc.w    vrq_choice-gsx_tab,vrq_string-gsx_tab
         dc.w    vswr_mode-gsx_tab,vsin_mode-gsx_tab
+        dc.w    vst_load_fonts-gsx_tab,vst_unload_fonts-gsx_tab ; 119, 120
+        dc.w    vro_cpyfm-gsx_tab       ; 109
 
 v_nop:  rts
 
@@ -207,9 +222,9 @@ nintin: move.l  g_contrl,a0
         rts
 
 ; colour index d0 -> valid index (out of range -> 1)
-colidx: cmp.w   #3,d0
+colidx: cmp.w   #7,d0                   ; out of range: the highest one
         bls     .x
-        moveq   #1,d0
+        moveq   #7,d0
 .x      rts
 
 ; =============================================================================
@@ -223,13 +238,15 @@ v_opnwk:
         cmp.w   #10,d0
         bhi     .bad
         st      g_open
+        bsr     vst_unload_fonts
         lea     g_rgb,a1                ; default palette
         lea     def_rgb(pc),a0
-        moveq   #12-1,d0
+        moveq   #24-1,d0
 .p      move.w  (a0)+,(a1)+
         dbra    d0,.p
         lea     g_pal,a1
-        move.l  #$00030102,(a1)         ; black white red green
+        move.l  #$00010203,(a1)+        ; black red green (blue)
+        move.l  #$02030103,(a1)         ; (cyan yellow magenta) white
         move.w  #1,g_wmode
         move.w  #1,g_tscale
         move.w  #1,g_mscale
@@ -289,6 +306,7 @@ v_opnwk:
         rts
 
 v_clswk:
+        bsr     vst_unload_fonts
         clr.b   g_open
         bsr     gclear
         bsr     cls                     ; in the colours of the console
@@ -478,10 +496,11 @@ vsm_color:
         moveq   #0,d1
         bra     intout
 
-; text height: 7*k pixels (k = 1..4), cell 6k x 10k
+; text height: k (1..4) times the one of the font. Font 1: 7 pixels, cell 6x10
 vst_height:
+        moveq   #0,d0
         move.w  g_pts+2,d0
-        divu    #7,d0
+        divu    g_fch,d0
         tst.w   d0
         bne     .a
         moveq   #1,d0
@@ -492,15 +511,16 @@ vst_height:
         move.w  d0,d3
         moveq   #0,d2
         move.w  d3,d0
-        mulu    #5,d0                   ; char width
+        mulu    g_fw,d0
+        sub.w   d3,d0                   ; char width
         move.w  d3,d1
-        mulu    #7,d1                   ; char height
+        mulu    g_fch,d1                ; char height
         bsr     ptsout
         moveq   #1,d2
         move.w  d3,d0
-        mulu    #6,d0                   ; cell width
+        mulu    g_fw,d0                 ; cell width
         move.w  d3,d1
-        mulu    #10,d1                  ; cell height
+        mulu    g_fh,d1                 ; cell height
         bra     ptsout
 
 vst_rotation:
@@ -508,10 +528,100 @@ vst_rotation:
         moveq   #0,d1
         bra     intout
 
+; font 1, the one of the console, or 2, the one of vst_load_fonts
 vst_font:
-        moveq   #1,d0
+        moveq   #0,d1
+        bsr     intin
+        bsr     set_font
+        move.w  g_font,d0
         moveq   #0,d1
         bra     intout
+set_font:                               ; d0 = 2 if there is one, else font 1
+        lea     font1_tab(pc),a0
+        subq.w  #2,d0
+        bne     .one
+        tst.l   g_fnt
+        beq     .one
+        move.w  #2,g_font
+        move.l  g_fnt,a0
+        move.w  FN_WIDTH(a0),d0
+        move.w  d0,g_fw
+        move.w  FN_H(a0),g_fh
+        move.w  FN_TOP(a0),g_ftop
+        move.w  FN_ASC(a0),g_fch
+        addq.w  #1,g_fch
+        moveq   #-1,d1
+        lsr.b   d0,d1
+        not.b   d1
+        move.b  d1,g_fmask              ; the pixels of a row
+        rts
+.one    lea     g_font,a1
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        rts
+font1_tab:                              ; as g_font..g_fmask (bss.inc)
+        dc.w    1,6,10,7,7
+        dc.b    $FC,0
+
+; ---- vst_load_fonts / vst_unload_fonts, with the numbers of the GEM VDI. GSX
+; has none, and what it does not know does nothing: intout[0] stays as it was.
+; 119: contrl[7-8] = address of a GEM font (.FNT, 68000 order) that the program
+; has in its memory, of one width up to 8 pixels and up to 16 rows.
+; intout[0] = fonts added, 0 or 1. It is number 2 for vst_font. It goes with
+; vst_unload_fonts, open and close workstation, and at the end of the program
+; FNT header:
+FN_FIRST        equ     36
+FN_LAST         equ     38
+FN_TOP          equ     40
+FN_ASC          equ     42
+FN_WIDTH        equ     52
+FN_FLAGS        equ     66              ; bit 2: swapped form, 3: one width
+FN_OFFS         equ     72
+FN_FORM         equ     76
+FN_LINE         equ     80
+FN_H            equ     82
+vst_load_fonts:
+        bsr     vst_unload_fonts
+        move.l  g_contrl,a0
+        move.l  14(a0),d0
+        beq     .no
+        btst    #0,d0
+        bne     .no
+        move.l  d0,a0
+        move.w  FN_LAST(a0),d1
+        cmp.w   #255,d1                 ; (8086 order: too big)
+        bhi     .no
+        cmp.w   FN_FIRST(a0),d1
+        blo     .no
+        moveq   #12,d1
+        and.w   FN_FLAGS(a0),d1
+        subq.w  #8,d1
+        bne     .no
+        move.w  FN_WIDTH(a0),d1
+        subq.w  #1,d1
+        cmp.w   #8-1,d1
+        bhi     .no
+        move.w  FN_H(a0),d1
+        subq.w  #1,d1
+        cmp.w   #16-1,d1
+        bhi     .no
+        cmp.w   FN_TOP(a0),d1
+        blo     .no
+        cmp.w   FN_ASC(a0),d1
+        blo     .no
+        btst    #0,FN_OFFS+3(a0)
+        bne     .no
+        move.l  d0,g_fnt
+        moveq   #1,d0
+        bra     .x
+.no     moveq   #0,d0
+.x      moveq   #0,d1
+        bra     intout
+vst_unload_fonts:
+        clr.l   g_fnt
+        moveq   #1,d0
+        bra     set_font
 
 vst_color:
         moveq   #0,d1
@@ -595,7 +705,7 @@ vsin_mode:
 vs_color:
         moveq   #0,d1
         bsr     intin
-        cmp.w   #3,d0
+        cmp.w   #7,d0
         bhi     .x
         move.w  d0,d3
         lea     g_rgb,a1
@@ -785,6 +895,20 @@ hspan:  movem.l d0-d7/a0-a1,-(sp)
         moveq   #7,d4
         and.w   d3,d4
         move.b  0(a1,d4.w),d6           ; pattern byte of this line
+        cmp.b   #$FF,d6                 ; solid: a line
+        bne.s   .slow
+        cmp.w   #4,g_wmode
+        beq.s   .slow
+        cmp.w   d0,d1                   ; (nothing inside)
+        blt     .x
+        move.w  g_lpat,-(sp)
+        move.w  #$FFFF,g_lpat
+        exg     d1,d2
+        move.w  d1,d3
+        bsr     line
+        move.w  (sp)+,g_lpat
+        bra     .x
+.slow
         lsl.w   #7,d3
         lea     SCREEN,a0
         add.w   d3,a0
@@ -863,8 +987,249 @@ span_byte:
         or.b    d1,1(a0)
 .p2     rts
 
-; line d0,d1 -> d2,d3, style bits rotate through g_lpat
-line:   movem.l d0-d7/a0-a1,-(sp)
+; line d0,d1 -> d2,d3. Here the solid ones inside the screen, any mode but
+; erase: a word of the screen has 8 pixels, a byte for each plane. The others,
+; pixel by pixel in line_s
+line:   cmp.w   #$FFFF,g_lpat
+        bne     line_s
+        cmp.w   #4,g_wmode
+        beq     line_s
+        cmp.w   #XMAX,d0
+        bhi     line_s
+        cmp.w   #XMAX,d2
+        bhi     line_s
+        cmp.w   #YMAX,d1
+        bhi     line_s
+        cmp.w   #YMAX,d3
+        bhi     line_s
+        movem.l d0-d7/a0-a1,-(sp)
+        move.b  g_c,d5                  ; colour: a byte for each plane
+        lsr.b   #1,d5
+        subx.w  d6,d6                   ; bit 0: red
+        lsr.b   #1,d5
+        subx.w  d7,d7                   ; bit 1: green
+        lsl.w   #8,d7
+        move.b  d6,d7
+        move.w  d7,d6
+        cmp.w   d1,d3
+        beq     lf_h
+        moveq   #0,d7                   ; which loop
+        cmp.w   #3,g_wmode
+        beq.s   .m
+        moveq   #8,d7
+.m      sub.w   d0,d2
+        bpl.s   .r
+        neg.w   d2
+        addq.w  #2,d7
+.r      move.w  #LINEB,a1
+        sub.w   d1,d3
+        bpl.s   .d
+        neg.w   d3
+        move.w  #-LINEB,a1
+.d      lsl.w   #7,d1
+        ext.l   d1
+        lea     SCREEN,a0
+        add.l   d1,a0
+        move.w  d0,d1
+        lsr.w   #3,d1
+        add.w   d1,d1
+        add.w   d1,a0
+        and.w   #7,d0
+        move.w  #$8080,d1
+        lsr.w   d0,d1
+        tst.w   d2
+        beq     lf_v
+        move.w  d2,d5
+        cmp.w   d3,d2
+        bge.s   .fl
+        addq.w  #4,d7
+        move.w  d3,d5
+.fl     move.w  d5,d4
+        lsr.w   #1,d4
+        add.w   d7,d7
+        move.w  .t(pc,d7.w),d7
+        jmp     .t(pc,d7.w)
+.t      dc.w    lf_x00-.t,lf_x00-.t,lf_x01-.t,lf_x01-.t,lf_x10-.t,lf_x10-.t,lf_x11-.t,lf_x11-.t
+        dc.w    lf_s00-.t,lf_s00-.t,lf_s01-.t,lf_s01-.t,lf_s10-.t,lf_s10-.t,lf_s11-.t,lf_s11-.t
+lf_v:   move.l  a1,d2                   ; vertical
+        cmp.w   #3,g_wmode
+        bne.s   .s
+        and.w   d6,d1
+.l      eor.w   d1,(a0)
+        add.l   d2,a0
+        dbra    d3,.l
+        bra     lf_xx
+.s      move.w  (a0),d0
+        eor.w   d6,d0
+        and.w   d1,d0
+        eor.w   d0,(a0)
+        add.l   d2,a0
+        dbra    d3,.s
+        bra     lf_xx
+lf_h:   cmp.w   d0,d2                   ; horizontal, d0..d2
+        bge.s   .o
+        exg     d0,d2
+.o      lsl.w   #7,d1
+        ext.l   d1
+        lea     SCREEN,a0
+        add.l   d1,a0
+        move.w  d0,d3
+        lsr.w   #3,d3
+        add.w   d3,a0
+        add.w   d3,a0
+        move.w  d2,d4
+        lsr.w   #3,d4
+        sub.w   d3,d4                   ; groups after the first
+        and.w   #7,d0
+        moveq   #0,d1
+        not.b   d1
+        lsr.b   d0,d1                   ; pixels of the first one
+        and.w   #7,d2
+        moveq   #7,d5
+        sub.w   d2,d5
+        moveq   #0,d2
+        not.b   d2
+        lsl.b   d5,d2                   ; and of the last one
+        tst.w   d4
+        bne.s   .two
+        and.w   d2,d1
+.two    mulu    #$0101,d1
+        mulu    #$0101,d2
+        bsr.s   lf_part
+        subq.w  #2,d4
+        bmi.s   .end
+        cmp.w   #3,g_wmode
+        bne.s   .ms
+.mx     eor.w   d6,(a0)+
+        dbra    d4,.mx
+        bra.s   .last
+.ms     move.w  d6,(a0)+
+        dbra    d4,.ms
+.last   move.w  d2,d1
+        bsr.s   lf_part
+        bra     lf_xx
+.end    addq.w  #1,d4
+        beq.s   .last
+lf_xx:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+lf_part   move.w  d6,d0
+        cmp.w   #3,g_wmode
+        beq.s   .px
+        move.w  (a0),d0
+        eor.w   d6,d0
+.px     and.w   d1,d0
+        eor.w   d0,(a0)+
+        rts
+lf_x00:
+        move.w  d1,d0
+        and.w   d6,d0
+        eor.w   d0,(a0)
+        ror.w   #1,d1
+        bcc.s   .a
+        addq.l  #2,a0
+.a      sub.w   d3,d4
+        bpl.s   .b
+        add.w   d2,d4
+        add.l   a1,a0
+.b      dbra    d5,lf_x00
+        bra     lf_xx
+lf_x01:
+        move.w  d1,d0
+        and.w   d6,d0
+        eor.w   d0,(a0)
+        rol.w   #1,d1
+        bcc.s   .a
+        subq.l  #2,a0
+.a      sub.w   d3,d4
+        bpl.s   .b
+        add.w   d2,d4
+        add.l   a1,a0
+.b      dbra    d5,lf_x01
+        bra     lf_xx
+lf_x10:
+        move.w  d1,d0
+        and.w   d6,d0
+        eor.w   d0,(a0)
+        sub.w   d2,d4
+        bpl.s   .a
+        add.w   d3,d4
+        ror.w   #1,d1
+        bcc.s   .a
+        addq.l  #2,a0
+.a      add.l   a1,a0
+        dbra    d5,lf_x10
+        bra     lf_xx
+lf_x11:
+        move.w  d1,d0
+        and.w   d6,d0
+        eor.w   d0,(a0)
+        sub.w   d2,d4
+        bpl.s   .a
+        add.w   d3,d4
+        rol.w   #1,d1
+        bcc.s   .a
+        subq.l  #2,a0
+.a      add.l   a1,a0
+        dbra    d5,lf_x11
+        bra     lf_xx
+lf_s00:
+        move.w  (a0),d0
+        eor.w   d6,d0
+        and.w   d1,d0
+        eor.w   d0,(a0)
+        ror.w   #1,d1
+        bcc.s   .a
+        addq.l  #2,a0
+.a      sub.w   d3,d4
+        bpl.s   .b
+        add.w   d2,d4
+        add.l   a1,a0
+.b      dbra    d5,lf_s00
+        bra     lf_xx
+lf_s01:
+        move.w  (a0),d0
+        eor.w   d6,d0
+        and.w   d1,d0
+        eor.w   d0,(a0)
+        rol.w   #1,d1
+        bcc.s   .a
+        subq.l  #2,a0
+.a      sub.w   d3,d4
+        bpl.s   .b
+        add.w   d2,d4
+        add.l   a1,a0
+.b      dbra    d5,lf_s01
+        bra     lf_xx
+lf_s10:
+        move.w  (a0),d0
+        eor.w   d6,d0
+        and.w   d1,d0
+        eor.w   d0,(a0)
+        sub.w   d2,d4
+        bpl.s   .a
+        add.w   d3,d4
+        ror.w   #1,d1
+        bcc.s   .a
+        addq.l  #2,a0
+.a      add.l   a1,a0
+        dbra    d5,lf_s10
+        bra     lf_xx
+lf_s11:
+        move.w  (a0),d0
+        eor.w   d6,d0
+        and.w   d1,d0
+        eor.w   d0,(a0)
+        sub.w   d2,d4
+        bpl.s   .a
+        add.w   d3,d4
+        rol.w   #1,d1
+        bcc.s   .a
+        subq.l  #2,a0
+.a      add.l   a1,a0
+        dbra    d5,lf_s11
+        bra     lf_xx
+; any line, style bits rotate through g_lpat (the same pixels)
+line_s: movem.l d0-d7/a0-a1,-(sp)
         move.w  d2,d4
         sub.w   d0,d4
         move.w  #1,a0                   ; sx
@@ -1017,62 +1382,524 @@ v_gtext:
         move.w  g_pts+2,d7
         bsr     nintin
         move.w  d0,d5
-        moveq   #0,d1
+        bsr     gtfast                  ; what it can: d1 of them
+        sub.w   d1,d5
         bra     .e
-.l      bsr     intin
+.l      bsr     intin                   ; the others
         bsr     gchar
         move.w  g_tscale,d0
-        mulu    #6,d0
+        mulu    g_fw,d0
         add.w   d0,d6
         addq.w  #1,d1
 .e      dbra    d5,.l
         bra     gcur_show
 
-; character d0, base line at d6,d7, scale k = g_tscale. Cell 6k x 10k:
-; 1 blank row, 7 rows above the base line, 2 for descenders.
-gchar:  movem.l d0-d7/a0-a1,-(sp)
+; the rows of character d0 to g_glyph: words, bit 15 = left. a2 = their end.
+; Uses d0-d2/a0-a3, d7
+glyph:  lea     g_glyph,a3
         and.w   #$FF,d0
+        cmp.w   #2,g_font
+        beq     .f2
         sub.w   #$1F,d0
         bcs     .sp
         cmp.w   #$60,d0
         bls     .ok
 .sp     moveq   #1,d0
 .ok     lea     font,a1
-        mulu    #9,d0
-        add.w   d0,a1
-        move.w  g_tscale,d5
-        move.w  d5,d0
+        move.w  d0,d1                   ; * 9
         lsl.w   #3,d0
+        add.w   d1,d0
+        add.w   d0,a1
+        clr.b   (a3)
+        addq.l  #2,a3
+        moveq   #9-1,d1
+.c1     move.b  (a1)+,(a3)
+        addq.l  #2,a3
+        dbra    d1,.c1
+        move.l  a3,a2
+        rts
+.f2     move.l  g_fnt,a0
+        move.w  FN_H(a0),d7
+        subq.w  #1,d7
+        cmp.w   FN_LAST(a0),d0          ; not in the font: a blank
+        bhi     .bl
+        sub.w   FN_FIRST(a0),d0
+        bcc     .in
+.bl     clr.w   (a3)+
+        dbra    d7,.bl
+        move.l  a3,a2
+        rts
+.in     move.l  FN_OFFS(a0),a1
+        add.l   a0,a1
+        add.w   d0,d0
+        move.w  0(a1,d0.w),d1           ; first pixel of the form
+        moveq   #7,d2
+        and.w   d1,d2
+        lsr.w   #3,d1
+        move.l  FN_FORM(a0),a1
+        add.l   a0,a1
+        add.w   d1,a1
+        move.w  FN_LINE(a0),a0
+        move.b  g_fmask,d1
+.c2     move.b  (a1),d0
+        lsl.w   #8,d0
+        move.b  1(a1),d0
+        lsl.w   d2,d0
+        lsr.w   #8,d0
+        and.b   d1,d0
+        move.b  d0,(a3)
+        addq.l  #2,a3
+        add.l   a0,a1
+        dbra    d7,.c2
+        move.l  a3,a2
+        rts
+
+; character d0, base line at d6,d7, scale k = g_tscale, pixel by pixel. The top
+; line of the cell is (g_ftop+1)*k-1 above the base line, which is the last one
+; of the capital letters. Font 1: 1 blank row, 7 rows, 2 for descenders.
+gchar:  movem.l d0-d7/a0-a3,-(sp)
+        move.w  d7,-(sp)
+        bsr     glyph
+        move.w  (sp)+,d7
+        lea     g_glyph,a3
+        move.w  g_tscale,d5
+        move.w  g_ftop,d0
+        addq.w  #1,d0
+        mulu    d5,d0
         subq.w  #1,d0
         sub.w   d0,d7                   ; top pixel line of the cell
-        moveq   #-1,d4                  ; cell row (-1 = blank)
-.row    moveq   #0,d3
-        tst.w   d4
-        bmi     .blank
-        move.b  (a1)+,d3
-.blank  move.w  d5,a0
+.row    move.w  (a3)+,d3
+        move.w  d5,a0
 .rep    move.w  d6,d0
-        moveq   #5,d2
+        moveq   #15,d4                  ; columns: bits 15..
+        move.w  g_fw,d2
+        subq.w  #1,d2
 .col    move.w  d5,d1
         subq.w  #1,d1
 .px     movem.w d1-d2,-(sp)
-        addq.w  #2,d2
-        btst    d2,d3                   ; columns are bits 7..2
+        btst    d4,d3
         sne     d2
         move.w  d7,d1
         bsr     pset
         movem.w (sp)+,d1-d2
         addq.w  #1,d0
         dbra    d1,.px
+        subq.w  #1,d4
         dbra    d2,.col
         addq.w  #1,d7
         subq.w  #1,a0
         cmp.w   #0,a0
         bne     .rep
-        addq.w  #1,d4
-        cmp.w   #9,d4
-        blt     .row
-        movem.l (sp)+,d0-d7/a0-a1
+        cmp.l   a2,a3
+        blo     .row
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; the characters of the string (d5, base line d6,d7) that can be drawn by
+; bytes: scale 1, modes replace and transparent, all of the cell on the screen.
+; d1 = how many, d6 = x after them. In each plane the pixels are (glyph and
+; ink) eor paper, in the cell (replace) or in the glyph (transparent)
+                rsreset
+L_N             rs.w    1               ; left
+L_X             rs.w    1
+L_PG            rs.w    1               ; paper, green
+L_PR            rs.w    1               ; and red
+L_TOP           rs.l    1               ; its line of the screen
+L_SIZE          rs.b    0
+gtfast: moveq   #0,d1
+        cmp.w   #1,g_tscale
+        bne     .no
+        cmp.w   #2,g_wmode
+        bhi     .no
+        move.w  #XMAX+1,d0
+        sub.w   d6,d0                   ; pixels up to the edge
+        bcs     .no
+        cmp.w   #XMAX+1,d0
+        bhi     .no
+        move.w  d7,d2
+        sub.w   g_ftop,d2               ; top line
+        bcs     .no
+        ext.l   d0
+        divu    g_fw,d0
+        cmp.w   d5,d0                   ; (n is not negative)
+        bls     .n
+        move.w  d5,d0
+.n      tst.w   d0
+        beq     .no
+        move.w  #YMAX+1,d3
+        sub.w   g_fh,d3
+        cmp.w   d3,d2
+        bls     .go
+.no     rts
+.go     move.w  d0,d1
+        movem.l d1/d5/d7,-(sp)
+        lea     -L_SIZE(sp),sp
+        move.w  d0,L_N(sp)
+        move.w  d6,L_X(sp)
+        ext.l   d2
+        lsl.l   #7,d2
+        add.l   #SCREEN,d2
+        move.l  d2,L_TOP(sp)
+        moveq   #0,d5                   ; bit 31: transparent
+        moveq   #0,d1                   ; paper
+        cmp.w   #1,g_wmode
+        beq     .rep
+        bset    #31,d5
+        bra     .pap
+.rep    move.b  g_pal,d1
+.pap    move.b  g_c,d0
+        eor.b   d1,d0
+        lsr.b   #1,d0                   ; ink, red and green
+        subx.w  d6,d6
+        lsr.b   #1,d0
+        subx.w  d3,d3
+        lsr.b   #1,d1                   ; paper
+        subx.w  d2,d2
+        move.w  d2,L_PR(sp)
+        lsr.b   #1,d1
+        subx.w  d2,d2
+        move.w  d2,L_PG(sp)
+        move.l  g_intin,a4
+.ch     move.w  (a4)+,d0
+        and.w   #$FF,d0
+        cmp.w   #' ',d0
+        beq     .blank
+        bsr     glyph
+        lea     g_glyph,a3
+        move.w  L_X(sp),d0
+        move.w  d0,d1
+        add.w   g_fw,d1
+        move.w  d1,L_X(sp)
+        clr.w   d5
+        moveq   #7,d1
+        and.w   d0,d1
+        or.w    d1,d5                   ; shift
+        lsr.w   #3,d0
+        add.w   d0,d0
+        move.l  L_TOP(sp),a0
+        add.w   d0,a0
+        moveq   #0,d7
+        move.b  g_fmask,d7
+        lsl.w   #8,d7
+        lsr.w   d5,d7                   ; the cell
+        move.w  L_PR(sp),d1
+        and.w   d7,d1
+        move.w  d1,a1
+        move.w  L_PG(sp),d4
+        and.w   d7,d4
+        not.w   d7                      ; what stays
+.row    move.w  (a3)+,d1
+        lsr.w   d5,d1
+        tst.l   d5
+        bpl.s   .r1
+        move.w  d1,d7
+        not.w   d7
+.r1     move.w  d1,d2                   ; green
+        and.w   d3,d2
+        eor.w   d4,d2
+        movep.w 0(a0),d0
+        and.w   d7,d0
+        or.w    d2,d0
+        movep.w d0,0(a0)
+        move.w  a1,d2                   ; red
+        and.w   d6,d1
+        eor.w   d2,d1
+        movep.w 1(a0),d0
+        and.w   d7,d0
+        or.w    d1,d0
+        movep.w d0,1(a0)
+        lea     LINEB(a0),a0
+        cmp.l   a2,a3
+        blo.s   .row
+        subq.w  #1,L_N(sp)
+        bne     .ch
+.end    move.w  L_X(sp),d6
+        lea     L_SIZE(sp),sp
+        movem.l (sp)+,d1/d5/d7
+        rts
+
+; blanks, all the ones together: a rectangle of paper
+.blank  move.w  L_X(sp),d1              ; from here
+        move.w  d1,d2
+.bl     add.w   g_fw,d2
+        subq.w  #1,L_N(sp)
+        beq.s   .bx
+        move.w  (a4)+,d0
+        and.w   #$FF,d0
+        cmp.w   #' ',d0
+        beq.s   .bl
+        subq.l  #2,a4
+.bx     move.w  d2,L_X(sp)
+        tst.l   d5
+        bmi     .bdone
+        subq.w  #1,d2                   ; to here
+        move.l  L_TOP(sp),a0
+        move.w  L_PG(sp),d0             ; a word of the screen
+        move.b  L_PR+1(sp),d0
+        movem.l d3-d6,-(sp)
+        move.w  d1,d3
+        lsr.w   #3,d3
+        add.w   d3,a0
+        add.w   d3,a0
+        move.w  d2,d4
+        lsr.w   #3,d4
+        sub.w   d3,d4                   ; words after the first one
+        and.w   #7,d1
+        and.w   #7,d2
+        lea     .left(pc),a1
+        moveq   #0,d5
+        move.b  0(a1,d1.w),d5           ; pixels of the first one
+        moveq   #0,d6
+        move.b  8(a1,d2.w),d6           ; and of the last one
+        tst.w   d4
+        bne.s   .two
+        and.w   d6,d5
+.two    mulu    #$0101,d5
+        mulu    #$0101,d6
+        move.w  g_fh,d7
+        subq.w  #1,d7
+.brow   move.l  a0,a1
+        move.w  (a1),d1                 ; d1 = (d1 and not mask) or (d0 and mask)
+        eor.w   d0,d1
+        and.w   d5,d1
+        eor.w   d1,(a1)+
+        move.w  d4,d2
+        beq.s   .bn
+        subq.w  #2,d2
+        bmi.s   .bl1
+.bm     move.w  d0,(a1)+
+        dbra    d2,.bm
+.bl1    move.w  (a1),d1
+        eor.w   d0,d1
+        and.w   d6,d1
+        eor.w   d1,(a1)
+.bn     lea     LINEB(a0),a0
+        dbra    d7,.brow
+        movem.l (sp)+,d3-d6
+.bdone  tst.w   L_N(sp)
+        bne     .ch
+        bra     .end
+.left   dc.b    $FF,$7F,$3F,$1F,$0F,$07,$03,$01
+        dc.b    $80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
+
+; ---- 109, of the GEM VDI: copies a rectangle, from and to the screen or memory.
+; contrl[7-8], [9-10] = source and destination, forms (MFDB): address.l (0 =
+; the screen), width, height, words in a line of a plane, 0, planes (2). In
+; memory the pixels are as in the screen, and the top left corner of the form is
+; the one of the screen. ptsin = two corners of the source and two of the
+; destination, intin[0] = 3. Only what is simple: both at the same pixel of
+; a group of 8 and inside of their forms. Else nothing is done
+                rsreset
+R_ML            rs.w    1               ; pixels of the first group, 0 = all of
+R_MR            rs.w    1               ; them; and of the last one
+R_N             rs.w    1               ; groups after the first
+R_CH            rs.w    1               ; whole ones: blocks of 32 bytes - 1
+R_RS            rs.w    1               ; and words after them
+R_ROWS          rs.w    1
+R_SS            rs.l    1               ; from a line to the next one
+R_DS            rs.l    1
+R_SHIFT         rs.w    1               ; not 0: to the right in the same line
+R_BUF           rs.w    64
+R_SIZE          rs.b    0
+vro_cpyfm:
+        cmp.w   #4,g_npts
+        bne     .ret
+        moveq   #0,d1
+        bsr     intin
+        subq.w  #3,d0
+        bne     .ret
+        bsr     gcur_hide
+        lea     -R_SIZE(sp),sp
+        movem.w g_pts,d0-d5             ; x1 y1 x2 y2, x1 y1
+        cmp.w   d0,d2
+        bge.s   .a
+        exg     d0,d2
+.a      cmp.w   d1,d3
+        bge.s   .b
+        exg     d1,d3
+.b      cmp.w   g_pts+12,d4
+        ble.s   .c
+        move.w  g_pts+12,d4
+.c      cmp.w   g_pts+14,d5
+        ble.s   .d
+        move.w  g_pts+14,d5
+.d      move.w  d0,d6
+        eor.w   d4,d6
+        and.w   #7,d6
+        bne     .x
+        move.l  g_contrl,a4
+        move.l  14(a4),a2               ; ---- the source
+        bsr     .form
+        bne     .x
+        move.l  a0,a3
+        move.l  d7,R_SS(sp)
+        sub.w   d0,d2                   ; width and height - 1
+        sub.w   d1,d3
+        move.w  d3,R_ROWS(sp)
+        addq.w  #1,R_ROWS(sp)
+        movem.w d0-d1,-(sp)
+        move.w  d4,d0                   ; ---- the destination
+        move.w  d5,d1
+        add.w   d0,d2
+        add.w   d1,d3
+        move.l  18(a4),a2
+        bsr     .form
+        movem.w (sp)+,d5-d6             ; x and y of the source
+        bne     .x
+        move.l  a0,a1
+        move.l  d7,R_DS(sp)
+        move.w  d0,d4                   ; ---- the masks
+        lsr.w   #3,d4
+        move.w  d2,d7
+        lsr.w   #3,d7
+        sub.w   d4,d7
+        move.w  d7,R_N(sp)
+        moveq   #0,d4
+        not.b   d4
+        move.w  d0,d3
+        and.w   #7,d3
+        lsr.b   d3,d4
+        and.w   #7,d2
+        moveq   #7,d3
+        sub.w   d2,d3
+        moveq   #0,d2
+        not.b   d2
+        lsl.b   d3,d2
+        tst.w   d7
+        bne.s   .two
+        and.w   d2,d4
+.two    mulu    #$0101,d4
+        mulu    #$0101,d2
+        addq.w  #1,d7                   ; how many are whole
+        not.w   d4
+        beq.s   .m1
+        not.w   d4
+        subq.w  #1,d7
+.m1     move.w  d4,R_ML(sp)
+        not.w   d2
+        beq.s   .m2
+        not.w   d2
+.m2     tst.w   R_N(sp)                 ; only one group: it is the first
+        bne.s   .m3
+        moveq   #0,d2
+.m3     move.w  d2,R_MR(sp)
+        beq.s   .e
+        subq.w  #1,d7
+.e      moveq   #15,d2
+        and.w   d7,d2
+        move.w  d2,R_RS(sp)
+        lsr.w   #4,d7
+        subq.w  #1,d7
+        move.w  d7,R_CH(sp)
+        clr.w   R_SHIFT(sp)
+        move.l  g_contrl,a4             ; ---- the same form: which way
+        move.l  14(a4),a2
+        move.l  18(a4),a4
+        move.l  (a2),d2
+        cmp.l   (a4),d2
+        bne.s   .row
+        cmp.w   d6,d1
+        blt.s   .row
+        bne.s   .up
+        cmp.w   d5,d0
+        sgt     R_SHIFT(sp)
+        bra.s   .row
+.up     move.w  R_ROWS(sp),d2           ; down: from the last line
+        subq.w  #1,d2
+        move.l  R_SS(sp),d3
+        move.w  d3,d4
+        mulu    d2,d4
+        add.l   d4,a3
+        neg.l   d3
+        move.l  d3,R_SS(sp)
+        move.l  R_DS(sp),d3
+        move.w  d3,d4
+        mulu    d2,d4
+        add.l   d4,a1
+        neg.l   d3
+        move.l  d3,R_DS(sp)
+.row    move.l  a3,a0
+        move.l  a1,a6
+        tst.w   R_SHIFT(sp)
+        beq.s   .go
+        lea     R_BUF(sp),a2
+        move.l  a2,a4
+        move.w  R_N(sp),d0
+.sh     move.w  (a0)+,(a2)+
+        dbra    d0,.sh
+        move.l  a4,a0
+.go     move.l  a3,-(sp)
+        move.w  4+R_ML(sp),d2
+        beq.s   .nf
+        move.w  (a0)+,d0
+        move.w  (a1),d1
+        eor.w   d1,d0
+        and.w   d2,d0
+        eor.w   d0,(a1)+
+.nf     move.w  4+R_CH(sp),d7
+        bmi.s   .nc
+.ch     movem.l (a0)+,d0-d3/a2-a5
+        movem.l d0-d3/a2-a5,(a1)
+        lea     32(a1),a1
+        dbra    d7,.ch
+.nc     move.w  4+R_RS(sp),d7
+        lsr.w   #1,d7
+        bcc.s   .le
+        move.w  (a0)+,(a1)+
+        bra.s   .le
+.lo     move.l  (a0)+,(a1)+
+.le     dbra    d7,.lo
+        move.w  4+R_MR(sp),d2
+        beq.s   .nr
+        move.w  (a0),d0
+        move.w  (a1),d1
+        eor.w   d1,d0
+        and.w   d2,d0
+        eor.w   d0,(a1)
+.nr     move.l  (sp)+,a3
+        add.l   R_SS(sp),a3
+        move.l  a6,a1
+        add.l   R_DS(sp),a1
+        subq.w  #1,R_ROWS(sp)
+        bne.s   .row
+.x      lea     R_SIZE(sp),sp
+        bra     gcur_show
+.ret    rts
+
+; form a2, rectangle d0,d1 - d2,d3 -> a0 = address of its first group, d7 =
+; bytes in a line; Z = it is good. Uses d6
+.form   move.l  (a2),d7
+        bne.s   .mem
+        cmp.w   #XMAX,d2
+        bhi.s   .fx
+        cmp.w   #YMAX,d3
+        bhi.s   .fx
+        move.l  #SCREEN,a0
+        move.w  #LINEB,d6
+        bra.s   .addr
+.mem    btst    #0,d7
+        bne.s   .fx
+        cmp.w   4(a2),d2
+        bhs.s   .bad
+        cmp.w   6(a2),d3
+        bhs.s   .bad
+        cmp.w   #2,12(a2)
+        bne.s   .fx
+        move.l  d7,a0
+        move.w  8(a2),d6
+        lsl.w   #2,d6
+.addr   move.w  d1,d7
+        mulu    d6,d7
+        add.l   d7,a0
+        moveq   #0,d7
+        move.w  d0,d7
+        lsr.w   #3,d7
+        add.w   d7,d7
+        add.l   d7,a0
+        move.w  d6,d7                   ; (high word 0)
+        cmp.w   d7,d7
+.fx     rts
+.bad    moveq   #1,d7
         rts
 
 ; ---- filled area
@@ -1314,15 +2141,14 @@ vq_cellarray:
         add.w   g_pts+2,d1
         bsr     pget                    ; d2 = QL colour
         lea     g_pal,a1                ; first index with that colour
+        lea     .order(pc),a0
+        moveq   #8-1,d1
+        moveq   #0,d0
+.f      move.b  (a0)+,d0
+        cmp.b   0(a1,d0.w),d2
+        beq     .ff
+        dbra    d1,.f
         moveq   #-1,d0
-        moveq   #0,d1
-.f      cmp.b   0(a1,d1.w),d2
-        bne     .fn
-        move.w  d1,d0
-        bra     .ff
-.fn     addq.w  #1,d1
-        cmp.w   #4,d1
-        blo     .f
 .ff     move.w  d3,d1
         bsr     intout
         addq.w  #1,d3
@@ -1337,6 +2163,7 @@ vq_cellarray:
         move.w  d6,16(a0)               ; rows used
         clr.w   18(a0)                  ; no invalid values
 .x      rts
+.order  dc.b    0,1,2,7,3,4,5,6         ; the ones that the QL has, before
 
 ; =============================================================================
 ; GDP: 1 bar, 2 arc, 3 pie slice, 4 circle, 5 graphic characters
@@ -1696,7 +2523,7 @@ vrq_string:
         beq     .key
         bsr     gchar
         move.w  g_tscale,d0
-        mulu    #6,d0
+        mulu    g_fw,d0
         add.w   d0,d6
         bra     .key
 .bs     tst.w   d3
@@ -1705,7 +2532,7 @@ vrq_string:
         tst.w   d4
         beq     .key
         move.w  g_tscale,d0
-        mulu    #6,d0
+        mulu    g_fw,d0
         sub.w   d0,d6
         moveq   #' ',d0
         move.w  g_wmode,-(sp)
@@ -1741,7 +2568,7 @@ dev_tab:
         dc.w    1                       ; 10 fonts
         dc.w    6                       ; 11 patterns
         dc.w    6                       ; 12 hatch styles
-        dc.w    4                       ; 13 colours at once
+        dc.w    8                       ; 13 colours (indices)
         dc.w    5                       ; 14 GDPs
         dc.w    1,2,3,4,5,-1,-1,-1,-1,-1        ; 15-24 GDP list
         dc.w    3,0,3,3,2,-1,-1,-1,-1,-1        ; 25-34 their attributes
@@ -1749,7 +2576,7 @@ dev_tab:
         dc.w    0                       ; 36 text rotation
         dc.w    1                       ; 37 fill area
         dc.w    1                       ; 38 cell array
-        dc.w    4                       ; 39 palette
+        dc.w    4                       ; 39 palette: real ones
         dc.w    1                       ; 40 locators
         dc.w    0                       ; 41 valuators
         dc.w    1                       ; 42 choice devices
@@ -1760,7 +2587,8 @@ siz_tab:
         dc.w    1,0, 1,0                ; line width min/max
         dc.w    0,7, 0,28               ; marker height min/max
 def_rgb:
-        dc.w    0,0,0, 1000,1000,1000, 1000,0,0, 0,1000,0
+        dc.w    0,0,0, 1000,0,0, 0,1000,0, 0,0,1000
+        dc.w    0,1000,1000, 1000,1000,0, 1000,0,1000, 1000,1000,1000
 pat_solid:
         dc.b    $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
 pat_fill:

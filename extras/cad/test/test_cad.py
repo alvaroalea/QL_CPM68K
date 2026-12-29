@@ -7,7 +7,7 @@ test_cad.py [--update] - CAD.68K in the emulator (after make cad)
 Each *.SCR (here and in samples) is run as a SCRIPT in a new drawing, and what SAVE writes is
 compared with the *.DXF next to it (--update writes them: look at the changes!). Then a DWG
 with 2D entities (mkdwg.py) is read and saved, and PLATE is plotted to a file and to LST: (SER2),
-which have to be the same HPGL as in PLATE.PLT.
+which have to be the same HPGL as in PLATE.PLT. PLATE is also drawn without 5X8.FNT.
 """
 import os
 import subprocess
@@ -26,11 +26,12 @@ def lines(data):
     return data.split(b'\x1a')[0].replace(b'\r', b'').decode('latin1').split('\n')
 
 
-def session(keys, files, get, lst=None):
+def session(keys, files, get, lst=None, font=True):
     """CAD.68K and these files in B:, the keys, and the file that it leaves (lst: SER2 goes there)"""
     with tempfile.TemporaryDirectory(prefix='cadtest') as t:
         img, end = os.path.join(t, 'b.img'), os.path.join(t, 'end.img')
-        base = [os.path.join(OUT, n) for n in ('CAD.68K', 'MOUSE.SYS', 'SIMPLEX.SHX', 'COMPLEX.SHX')]
+        base = [os.path.join(OUT, n) for n in ('CAD.68K', 'MOUSE.SYS', 'SIMPLEX.SHX', 'COMPLEX.SHX')
+                + (('5X8.FNT',) if font else ())]
         for n, data in files:
             p = os.path.join(t, n)
             with open(p, 'wb') as f:
@@ -77,6 +78,14 @@ def main():
                 with open(ref, 'w') as f:
                     f.write('\n'.join(got))
             check(name, bool(got) and os.path.exists(ref) and got == lines(open(ref, 'rb').read()))
+    # without 5X8.FNT all is done with the letter of the console: the view is
+    # another one, the drawing is not
+    src = open(os.path.join(CAD, 'samples', 'PLATE.SCR')).read()
+    got = session([('1\\nTEST\\n', 3000), ('SCRIPT T\\n', 200000), ('SAVE\\nRESULT\\n', 20000)],
+                  [('T.SCR', src.replace('\n', '\r\n').encode())], 'RESULT.DXF', font=False)
+    ref = lines(open(os.path.join(CAD, 'samples', 'PLATE.DXF'), 'rb').read())
+    ent = [x[x.index('ENTITIES'):] if 'ENTITIES' in x else [] for x in (got, ref)]
+    check('NO FONT', len(ent[0]) > 100 and ent[0] == ent[1] and got != ref)
     with tempfile.TemporaryDirectory(prefix='cadtest') as t:
         p = os.path.join(t, 'D.DWG')
         subprocess.run([sys.executable, os.path.join(HERE, 'mkdwg.py'), p], check=True)

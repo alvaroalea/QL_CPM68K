@@ -55,6 +55,14 @@ g_ptsin         rs.l    1
 g_intout        rs.l    1
 g_ptsout        rs.l    1
 g_patp          rs.l    1
+g_fnt           rs.l    1               ; font of the program (.FNT), or 0
+g_font          rs.w    1               ; 1, 2. (font1_tab: from here to g_fmask)
+g_fw            rs.w    1               ; cell
+g_fh            rs.w    1
+g_ftop          rs.w    1               ; rows of the cell over the base line
+g_fch           rs.w    1               ; height of a capital letter
+g_fmask         rs.b    2               ; pixels of a row
+g_glyph         rs.w    16              ; (only the high bytes; the low ones are 0)
 g_npts          rs.w    1
 g_wmode         rs.w    1
 g_ltype         rs.w    1
@@ -71,8 +79,8 @@ g_fcol          rs.w    1
 g_locx          rs.w    1
 g_locy          rs.w    1
 g_inmode        rs.w    4               ; locator valuator choice string
-g_rgb           rs.w    12              ; requested colours
-g_pal           rs.b    4               ; index -> QL colour (2 green, 1 red)
+g_rgb           rs.w    24              ; requested colours
+g_pal           rs.b    8               ; index -> QL colour (2 green, 1 red)
 g_c             rs.b    1               ; current QL colour
 g_open          rs.b    1
 g_gcur          rs.b    1               ; graphic cursor shown

@@ -34,6 +34,10 @@ envergadura 78,06, bodega de 60) y los detalles a ojo. Se distribuye con la lice
 
 ## Uso
 
+- La letra 5x8 es `5X8.FNT`, un tipo de letra de GEM que el CAD carga en GSX (función 119) y quita
+  al salir. Si falta el fichero, o GSX no sabe cargarlo, usa la letra de la consola: caben
+  menos columnas y la zona de dibujo y el menú se ajustan (los menús largos acaban en `more...`).
+  El menú principal siempre va con la letra de la consola.
 - Abajo, dos líneas de comandos con letra de 5x8; a la derecha, el menú de pantalla; arriba,
   la capa, los modos y las coordenadas.
 - Ratón: botón izquierdo, punto; derecho, ENTER. Sin ratón, los cursores mueven la cruz (con
@@ -104,8 +108,9 @@ DWG, 34 como DXF y 11 en redibujarse entero.
 
 ## Fuentes
 
-- `src/cadasm.s`: transformación de puntos, recorte, letra 5x8, cursor, teclado y ratón.
-  `src/cadfp.s`: coma flotante IEEE de doble precisión. `src/font5x8.inc` es la letra 5x8 de
+- `src/view.c`: la vista y todo lo que va a la pantalla, siempre con GSX.
+- `src/cadasm.s`: transformación de puntos, recorte, teclado y ratón.
+  `src/cadfp.s`: coma flotante IEEE de doble precisión. `fonts/font5x8.inc` es la letra 5x8 de
   X Window (dominio público), con tres signos cambiados.
 - `src/*.c`: `cmds` (comandos y menú), `ui` (diálogo), `view` (vista), `db` (dibujo y deshacer),
   `geom`, `draw`, `edit`, `dxf`, `dwg`, `util`.

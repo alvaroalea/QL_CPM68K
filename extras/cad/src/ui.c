@@ -11,16 +11,14 @@ int scripting, cancelled;
 double lastpt[3], winp[4];
 int wasx;                       /* the last window was a crossing one */
 int osmode, aperture = 10, pickbox = 3;
-char ibuf[COLS + 32];
+char ibuf[HCOL + 32];
 ENT *sel[MAXSEL];
 int nsel, nprev;
 
-#define SCR ((long *) 0x20000L)
-#define SAVED ((long *) (arena - 32768))
 
 /* ---- the text: the last lines, in a ring */
-#define HN 32
-static char hist[HN][COLS + 2];
+#define HN HROW
+static char hist[HN][HCOL + 2];
 static int hcur, hcol, hpage;
 
 static char *hline(int back) { return hist[(hcur - back) & (HN - 1)]; }
@@ -28,13 +26,27 @@ static char *hline(int back) { return hist[(hcur - back) & (HN - 1)]; }
 static void cmdlines()
 {
         s_text(0, CMDY, hline(1), COLS, 0);
-        s_text(0, CMDY + 8, hline(0), COLS, 0);
+        s_text(0, CMDY + chh, hline(0), COLS, 0);
 }
 
+/* row of the last line: the lowest, or tb over it. Without copies the screen is
+ * written again only each half a screen */
+static int tb;
+static int lasty() { return textscr ? scrh - (tb + 1) * chh : CMDY + chh; }
 static int hdrawn;              /* columns of the last line that are on the text screen */
 static void tail()
 {
-        if (hcol > hdrawn) s_text(hdrawn * 5, 248, hline(0) + hdrawn, hcol - hdrawn, 0);
+        if (hcol > hdrawn) s_text(hdrawn * cw, lasty(), hline(0) + hdrawn, hcol - hdrawn, 0);
+        hdrawn = hcol;
+}
+
+/* the text screen */
+static void textall()
+{
+        int i;
+
+        s_clear();
+        for (i = 0; i < ROWS - tb; i++) s_text(0, scrh - (i + tb + 1) * chh, hline(i), slen(hline(i)), 0);
         hdrawn = hcol;
 }
 
@@ -42,17 +54,19 @@ static void newline()
 {
         if (textscr) {
                 tail();
-                if (hcol < COLS) s_text(hcol * 5, 248, "", 1, 0);       /* (the cursor) */
-                s_scroll();
+                if (hcol < COLS) s_text(hcol * cw, lasty(), "", 1, 0);       /* (the cursor) */
         }
         hcur = (hcur + 1) & (HN - 1);
         hist[hcur][0] = 0;
         hcol = hdrawn = 0;
+        if (!textscr) return;
+        if (tb) tb--;
+        else if (!s_scroll(chh)) { tb = ROWS / 2; textall(); }
 }
 
 void u_puts(char *s)
 {
-        int nl = 0;
+        int nl = 0, hcol0 = hcol;               /* (only the new ones are drawn) */
         char *l;
 
         for (; *s; s++) {
@@ -65,7 +79,7 @@ void u_puts(char *s)
         }
         if (textscr) tail();
         else if (nl) cmdlines();
-        else s_text(0, CMDY + 8, hline(0), hcol, 0);
+        else s_text(hcol0 * cw, CMDY + chh, hline(0) + hcol0, hcol - hcol0, 0);
 }
 
 static void back1()
@@ -73,32 +87,48 @@ static void back1()
         if (!hcol) return;
         hist[hcur][--hcol] = 0;
         if (hdrawn > hcol) hdrawn = hcol;
-        s_text(hcol * 5, CMDY + 8, " ", 1, 0);
+        s_text(hcol * cw, lasty(), " ", 1, 0);
 }
 
 static void curs(int on)        /* the text cursor */
 {
-        if (hcol < COLS) s_text(hcol * 5, CMDY + 8, " ", 1, on);
+        if (hcol < COLS) s_text(hcol * cw, lasty(), " ", 1, on);
 }
 
 void u_text()
 {
-        int i;
-
         hpage = 0;
         if (textscr) return;
-        s_copy(SAVED, SCR);
+        s_save();
+        tb = 0;
         textscr = 1;
-        s_clr(0, 256, 64, 0);
-        for (i = 0; i < ROWS; i++) s_text(0, 248 - i * 8, hline(i), COLS, 0);
-        hdrawn = hcol;
+        textall();
 }
+
+/* the menu of the beginning: only text, with the letter of the console */
+int inmenu;
+void u_fresh()
+{
+        int i;
+
+        for (i = 0; i < HN; i++) hist[i][0] = 0;
+        hcol = hdrawn = hpage = tb = 0;
+        inmenu = textscr = 1;
+        v_font(1);
+        s_clear();
+}
+
+static void menuall();
 
 void u_graph()
 {
         if (!textscr) return;
         textscr = 0;
-        s_copy(SCR, SAVED);
+        if (!s_rest()) {                /* no copy: all again */
+                v_frame();
+                menuall();
+                v_redraw();
+        }
         cmdlines();
         u_status();
 }
@@ -123,11 +153,13 @@ void u_more()
 /* ---- status line */
 static void stcoord(char *s)
 {
-        int n = slen(s);
+        int n = slen(s), x;
 
         if (n > 32) s[n = 32] = 0;
-        s_text(MENX - 163, 0, "", 33 - n, 0);
-        s_text(MENX - 163 + (33 - n) * 5, 0, s, n, 0);
+        x = MENX + 2 - 33 * cw;
+        if (x < 44 * cw) x = scrw - 33 * cw;    /* (after Block) */
+        s_text(x, 0, "", 33 - n, 0);
+        s_text(x + (33 - n) * cw, 0, s, n, 0);
 }
 
 void u_status()
@@ -138,9 +170,9 @@ void u_status()
         scpy(b, "Layer ", 10);
         scpy(b + 6, layer[clay].name, 20);
         s_text(0, 0, b, 27, 0);
-        s_text(135, 0, ortho ? "Ortho" : "", 6, 0);
-        s_text(165, 0, snap ? "Snap" : "", 5, 0);
-        s_text(190, 0, inblk ? "Block" : "", 6, 0);
+        s_text(27 * cw, 0, ortho ? "Ortho" : "", 6, 0);
+        s_text(33 * cw, 0, snap ? "Snap" : "", 5, 0);
+        s_text(38 * cw, 0, inblk ? "Block" : "", 6, 0);
         fmtf(b, "%f,%f", (int *) lastpt);
         stcoord(b);
 }
@@ -187,15 +219,37 @@ static char *mpages[] = {
 static char **mpage;
 static int mhot = -1;
 
+static int mofs;                /* first one shown, if the page is too long */
+
+/* what is in line i, 0 = nothing */
+static char *mentry(int i)
+{
+        int n;
+
+        for (n = 0; mpage[n]; n++) ;
+        if (n > MENN) {
+                if (i == MENN - 1) return "more...|$";
+                i += mofs;
+        }
+        return i < n ? mpage[i] : (char *) 0;
+}
+
 static void mitem(int i, int att)
 {
-        char b[12], **p;
+        char b[12], *p = mentry(i);
         int k;
 
-        for (p = mpage, k = 0; *p && k < i; p++, k++) ;
         b[0] = 0;
-        if (*p) for (k = 0; (*p)[k] && (*p)[k] != '|' && k < MENW; k++) { b[k] = (*p)[k]; b[k + 1] = 0; }
-        s_text(MENX + 1, WY0 + 1 + i * 8, b, MENW, att);
+        if (p) for (k = 0; p[k] && p[k] != '|' && k < MENW; k++) { b[k] = p[k]; b[k + 1] = 0; }
+        s_text(MENX + 1, WY0 + 1 + i * chh, b, MENW, att);
+}
+
+static void menuall()
+{
+        int i;
+
+        for (i = 0; i < MENN; i++) mitem(i, 0);
+        mhot = -1;
 }
 
 void u_menu(char *page)
@@ -203,13 +257,19 @@ void u_menu(char *page)
         char **p = mpages;
         int i;
 
-        while (*p && scmp(*p, page)) {
-                while (*p) p++;
-                p++;
+        if (!*page) {                   /* more of the same */
+                mofs += MENN - 1;
+                for (i = 0; mpage[i]; i++) ;
+                if (mofs >= i) mofs = 0;
+        } else {
+                mofs = 0;
+                while (*p && scmp(*p, page)) {
+                        while (*p) p++;
+                        p++;
+                }
+                if (*p) mpage = p + 1;
         }
-        if (*p) mpage = p + 1;
-        for (i = 0; i < MENN; i++) mitem(i, 0);
-        mhot = -1;
+        menuall();
 }
 
 /* ---- keys: the ones of the menu, of a script, typed before */
@@ -413,12 +473,12 @@ int getln(char *prompt, int flags, double *base, double *pt)
                         ox = -1;
                         if (c & 2) k = 13;
                         else if (mx > WX1) {
-                                char **p = mpage;
-                                int i = (my - WY0 - 1) / 8;
+                                char *p;
+                                int i = (my - WY0 - 1) / chh;
                                 if (my <= WY0 || i >= MENN) continue;
-                                while (i-- && *p) p++;
-                                if (!*p) continue;
-                                for (macp = *p; *macp && *macp != '|'; macp++) ;
+                                p = mentry(i);
+                                if (!p) continue;
+                                for (macp = p; *macp && *macp != '|'; macp++) ;
                                 if (!*macp) continue;
                                 scpy(mac, macp + 1, 80);
                                 macp = "";
@@ -454,7 +514,7 @@ pick:                           hidecur();
                                 hidecur();
                                 ox = mx; oy = my;
                                 still = 0;
-                                hot = mx > WX1 && my > WY0 ? (my - WY0 - 1) / 8 : -1;
+                                hot = mx > WX1 && my > WY0 ? (my - WY0 - 1) / chh : -1;
                                 if (hot != mhot) {
                                         if (mhot >= 0 && mhot < MENN) mitem(mhot, 0);
                                         if (hot >= 0 && hot < MENN) mitem(hot, 1);
@@ -482,7 +542,7 @@ pick:                           hidecur();
                 if (!c) {
                         c = k >> 8 & 255;
                         switch (c) {
-                        case 0x3B: hidecur(); ox = -1; if (textscr) u_graph(); else u_text(); continue;
+                        case 0x3B: if (inmenu) continue; hidecur(); ox = -1; if (textscr) u_graph(); else u_text(); continue;
                         case 0x3C: coords = coords == 2 ? 0 : coords + 1;
                                 pr(coords ? "<Coords on>" : "<Coords off>"); continue;
                         case 0x3D: hidecur(); ox = -1; toggle(&grid, "Grid"); v_redraw(); continue;
@@ -495,7 +555,7 @@ pick:                           hidecur();
                                 if (c == 0x4B) mx -= k; else if (c == 0x4D) mx += k;
                                 else if (c == 0x48) my -= k; else my += k;
                                 if (mx < 0) mx = 0;
-                                if (mx > 511) mx = 511;
+                                if (mx >= scrw) mx = scrw - 1;
                                 if (my < WY0) my = WY0;
                                 if (my > WY1) my = WY1;
                                 kbp = 1;
@@ -918,6 +978,8 @@ ENT *pickone(char *prompt, double *pt)
 
 void u_init()
 {
+        inmenu = 0;
+        v_font(0);
         mpage = mpages + 1;
         mx = WCX; my = WCY;
         v_frame();

@@ -241,8 +241,10 @@ Llamada (la misma convención que heredó el VDI de GEM):
   devuelve las 45 palabras de INTOUT y los 6 puntos de PTSOUT estándar.
   Tamaño de píxel: 470×700 µm, para que los círculos salgan redondos en
   pantalla.
-- Colores: índice 0 negro, 1 blanco, 2 rojo, 3 verde. `vs_color` (14)
-  convierte cualquier RGB al color del QL más cercano y `vq_color` (26)
+- Colores: 8 índices, los del manual de GSX: 0 negro, 1 rojo, 2 verde, 3 azul, 4 cian,
+  5 amarillo, 6 magenta y 7 blanco. El QL solo tiene el 0, 1, 2 y 7; los demás salen con el más
+  parecido (el azul y el amarillo, blancos; el cian, verde; el magenta, rojo). Un índice mayor es
+  el 7. `vs_color` (14) convierte cualquier RGB al color del QL más cercano y `vq_color` (26)
   devuelve el RGB pedido o el real.
 - Primitivas:
 
@@ -250,7 +252,7 @@ Llamada (la misma convención que heredó el VDI de GEM):
   |--------|---------|
   | 6 | Polilínea: 7 tipos de línea, ancho 1 |
   | 7 | Marcadores: punto, +, *, cuadrado, x; 4 tamaños |
-  | 8 | Texto: fuente del QL, alturas 7/14/21/28 px |
+  | 8 | Texto: fuente del QL, alturas 7/14/21/28 px, o una cargada |
   | 9 | Área rellena: hueca, sólida, 6 tramas, 6 rayados |
   | 10 | Cell array |
   | 11 | GDP: 1 barra, 2 arco, 3 sector, 4 círculo, 5 texto |
@@ -258,6 +260,16 @@ Llamada (la misma convención que heredó el VDI de GEM):
 
 - Atributos: opcodes 12-25. Modos de escritura (32): reemplazar,
   transparente, XOR y borrar.
+- Fuentes (21): la 1 es la de la consola; la 2, una que carga el programa. GSX no tiene
+  función para eso, así que se usan los números del VDI de GEM: con `vst_load_fonts`
+  (119) el programa pasa en `contrl[7-8]` la dirección de un `.FNT` de GEM que tiene en
+  su memoria (orden 68000, ancho fijo de hasta 8 píxeles y hasta 16 filas) y recibe en
+  `intout[0]` cuántas fuentes se añaden, 0 o 1. `vst_unload_fonts` (120) la quita, y
+  también se quita al abrir y cerrar la pantalla y al terminar el programa.
+- Copias: `vro_cpyfm` (109, también del VDI de GEM) copia un rectángulo entre la pantalla y
+  la memoria, o dentro de la pantalla. Solo el modo 3 (reemplazar), entre posiciones con
+  el mismo resto de x entre 8 y sin salirse. Las coordenadas son NDC, como en todo GSX; en
+  memoria, la esquina superior izquierda equivale a la de la pantalla.
 - Escapes 1-19: la consola de texto convive con los gráficos en la misma
   pantalla. 2/3 entran y salen del modo gráfico; 18/19 muestran y ocultan
   el cursor gráfico.
@@ -294,7 +306,7 @@ Detalles en [`extras/cad/README.md`](extras/cad/README.md).
 | $020000-$027FFF | pantalla (consola) |
 | $028000-$033B37 | búferes del BIOS: 4 pistas de caché, contextos de discos QL, GSX |
 | $040000-sistema | TPA (RAM de expansión) |
-| tope de la RAM - 37K | CCP+BDOS de DRI y BIOS con GSX-68K |
+| tope de la RAM - 44K | CCP+BDOS de DRI y BIOS con GSX-68K |
 
 **Memoria variable.** El cargador busca la RAM en bloques de 16K desde
 $40000. Prueba cada bloque sin perder su contenido y vuelve a leerlo después

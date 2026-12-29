@@ -223,7 +223,14 @@ char_w:
 ; d7 characters (words) at (a4), font a5 -> d2 = width
 text_width:
         movem.l d3-d4/d6-d7/a4,-(sp)
-        moveq   #0,d2
+        tst.l   FT_OFF(a5)
+        bne     .p
+        bsr     char_w                  ; cell font: all the same
+        move.w  d6,d2
+        mulu    d7,d2
+        movem.l (sp)+,d3-d4/d6-d7/a4
+        rts
+.p      moveq   #0,d2
 .l      move.w  (a4)+,d4
         bsr     char_w
         add.w   d6,d2
@@ -380,6 +387,16 @@ text_draw:
         bra     .vs
 .v5     moveq   #0,d4                   ; 5 top line
 .vs     sub.w   d4,d1
+        tst.l   FT_OFF(a5)              ; cell font, at most light, replace or
+        bne     .l                      ; transparent: the fast way
+        moveq   #~2,d3
+        and.w   W_TEFF(a6),d3
+        bne     .l
+        moveq   #2,d3
+        cmp.w   W_WMODE(a6),d3
+        blo     .l
+        bsr     text_cells
+        bra     .x
 .l      move.w  (a4)+,d4
         cmp.w   clx2,d0
         bgt     .x
@@ -395,6 +412,300 @@ text_draw:
         bne     .l
 .x      movem.l (sp)+,d0-d7/a0-a5
         rts
+
+; d7 characters (words) at (a4), font a5 (cells of up to 8 pixels), at d0,d1
+; (top left), without effects or light, replace or transparent. The ones cut by
+; the left or right clip go to vdi_char, the others to cells_in. All registers
+; but a5-a6 are destroyed
+text_cells:
+        move.w  FT_CW(a5),d6
+        move.w  clx1,d2
+        sub.w   d0,d2
+        ble     .in
+        ext.l   d2                      ; out at the left
+        divu    d6,d2
+        cmp.w   d7,d2
+        bhs     .x
+        sub.w   d2,d7
+        move.w  d2,d3
+        mulu    d6,d3
+        add.w   d3,d0
+        add.w   d2,d2
+        add.w   d2,a4
+        cmp.w   clx1,d0
+        bge     .in
+        bsr     .cut
+        beq     .x
+.in     move.w  clx2,d2
+        addq.w  #1,d2
+        sub.w   d0,d2
+        ble     .x
+        ext.l   d2
+        divu    d6,d2                   ; how many up to the right clip
+        cmp.w   d7,d2
+        bls     .n
+        move.w  d7,d2
+.n      tst.w   d2
+        beq     .last
+        movem.w d0-d2/d6-d7,-(sp)
+        move.l  a4,-(sp)
+        bsr     cells_in
+        move.l  (sp)+,a4
+        movem.w (sp)+,d0-d2/d6-d7
+        sub.w   d2,d7
+        beq     .x
+        move.w  d2,d3
+        mulu    d6,d3
+        add.w   d3,d0
+        add.w   d2,d2
+        add.w   d2,a4
+        cmp.w   clx2,d0
+        bgt     .x
+.last                                   ; (the next one is out)
+.cut    move.w  (a4)+,d4
+        moveq   #0,d3
+        bsr     vdi_char
+        add.w   d6,d0
+        subq.w  #1,d7
+.x      rts
+
+; d2 characters (> 0) at (a4), all inside the clip at the left and the right.
+; In each plane the pixels are (glyph and ink) eor paper, in the cell (replace)
+; or in the glyph (transparent). As gtfast in src/gsx.s
+                rsreset
+CI_N            rs.w    1               ; left
+CI_X            rs.w    1
+CI_PG           rs.w    1               ; paper, green
+CI_PR           rs.w    1               ; and red
+CI_ROWS         rs.w    1               ; rows inside the clip
+CI_R0           rs.w    1               ; the first one
+CI_CELL         rs.w    1               ; pixels of a cell, bit 15 = left
+CI_LIGHT        rs.w    1               ; 0, or pattern of the first row
+CI_TOP          rs.l    1               ; its line of the screen
+CI_BUF          rs.b    32              ; rows with the light effect
+CI_SIZE         rs.b    0
+cells_in:
+        lea     -CI_SIZE(sp),sp
+        move.w  d2,CI_N(sp)
+        move.w  d0,CI_X(sp)
+        moveq   #0,d3                   ; clip above
+        move.w  FT_CH(a5),d4
+        cmp.w   #32,d4                  ; (CI_BUF)
+        bhi     .out
+        move.w  cly1,d2
+        sub.w   d1,d2
+        ble     .a
+        move.w  d2,d3
+        sub.w   d2,d4
+        add.w   d2,d1
+.a      move.w  cly2,d2                 ; and below
+        addq.w  #1,d2
+        sub.w   d1,d2
+        cmp.w   d4,d2
+        bge     .b
+        move.w  d2,d4
+.b      tst.w   d4
+        ble     .out
+        move.w  d4,CI_ROWS(sp)
+        move.w  d3,CI_R0(sp)
+        clr.w   CI_LIGHT(sp)
+        btst    #1,W_TEFF+1(a6)
+        beq     .nl
+        move.w  FT_LIGHT(a5),d2
+        btst    #0,d1
+        bne     .l1
+        rol.w   #1,d2
+.l1     move.w  d2,CI_LIGHT(sp)
+.nl     moveq   #0,d0
+        move.w  d1,d0
+        lsl.l   #7,d0                   ; (SCRB = 128)
+        add.l   #SCREEN,d0
+        move.l  d0,CI_TOP(sp)
+        moveq   #-1,d0
+        lsl.w   #8,d0
+        moveq   #8,d1
+        sub.w   FT_CW(a5),d1
+        lsl.w   d1,d0
+        move.w  d0,CI_CELL(sp)
+        moveq   #0,d5                   ; bit 31: transparent
+        moveq   #0,d1                   ; paper
+        cmp.w   #1,W_WMODE(a6)
+        ble     .rep
+        bset    #31,d5
+        bra     .pap
+.rep    move.w  bgw,d1
+.pap    move.w  fgw,d0
+        eor.w   d1,d0                   ; ink: green byte, red byte
+        move.b  d0,d6
+        lsl.w   #8,d6
+        move.b  d0,d6
+        move.w  d0,d3
+        lsr.w   #8,d0
+        move.b  d0,d3
+        move.w  d1,d2                   ; paper
+        lsr.w   #8,d2
+        move.b  d2,CI_PG(sp)
+        move.b  d2,CI_PG+1(sp)
+        move.b  d1,CI_PR(sp)
+        move.b  d1,CI_PR+1(sp)
+.ch     moveq   #0,d0
+        move.b  1(a4),d0
+        addq.l  #2,a4
+        cmp.w   #' ',d0
+        beq     .blank
+        mulu    FT_CH(a5),d0
+        move.l  FT_DATA(a5),a1
+        add.l   d0,a1
+        add.w   CI_R0(sp),a1
+        move.w  CI_LIGHT(sp),d2
+        beq     .full
+        lea     CI_BUF(sp),a0
+        move.w  CI_ROWS(sp),d1
+        subq.w  #1,d1
+.li     move.b  (a1)+,d0
+        and.b   d2,d0
+        move.b  d0,(a0)+
+        rol.w   #1,d2
+        dbra    d1,.li
+        lea     CI_BUF(sp),a1
+.full   move.w  CI_X(sp),d0
+        move.w  d0,d1
+        add.w   FT_CW(a5),d1
+        move.w  d1,CI_X(sp)
+        moveq   #7,d1
+        and.w   d0,d1
+        move.w  CI_CELL(sp),d7
+        lsr.w   d1,d7                   ; the cell
+        move.w  #8,d5                   ; shift of a row (to the left)
+        sub.w   d1,d5
+        lsr.w   #3,d0
+        add.w   d0,d0
+        move.l  CI_TOP(sp),a0
+        add.w   d0,a0
+        move.w  CI_PR(sp),d1
+        and.w   d7,d1
+        move.w  d1,a2
+        move.w  CI_PG(sp),d4
+        and.w   d7,d4
+        not.w   d7                      ; what stays
+        move.l  a1,a3
+        add.w   CI_ROWS(sp),a3
+        tst.l   d5
+        bmi     .trow
+.row    moveq   #0,d1                   ; ---- replace
+        move.b  (a1)+,d1
+        lsl.w   d5,d1
+        or.w    d7,d1                   ; (only the pixels of the cell)
+        eor.w   d7,d1
+        move.w  d1,d2                   ; green
+        and.w   d3,d2
+        eor.w   d4,d2
+        movep.w 0(a0),d0
+        and.w   d7,d0
+        or.w    d2,d0
+        movep.w d0,0(a0)
+        move.w  a2,d2                   ; red
+        and.w   d6,d1
+        eor.w   d2,d1
+        movep.w 1(a0),d0
+        and.w   d7,d0
+        or.w    d1,d0
+        movep.w d0,1(a0)
+        lea     SCRB(a0),a0
+        cmp.l   a3,a1
+        blo.s   .row
+.next   subq.w  #1,CI_N(sp)
+        bne     .ch
+.out    lea     CI_SIZE(sp),sp
+        rts
+
+.trow   move.w  d7,d4
+        not.w   d4                      ; ---- transparent
+.tr     moveq   #0,d1
+        move.b  (a1)+,d1
+        beq.s   .tn
+        lsl.w   d5,d1
+        and.w   d4,d1
+        move.w  d1,d7
+        not.w   d7
+        movep.w 0(a0),d0                ; green
+        and.w   d7,d0
+        move.w  d1,d2
+        and.w   d3,d2
+        or.w    d2,d0
+        movep.w d0,0(a0)
+        movep.w 1(a0),d0                ; red
+        and.w   d7,d0
+        and.w   d6,d1
+        or.w    d1,d0
+        movep.w d0,1(a0)
+.tn     lea     SCRB(a0),a0
+        cmp.l   a3,a1
+        blo.s   .tr
+        bra     .next
+
+; blanks, all the ones together: a rectangle of paper
+.blank  move.w  CI_X(sp),d1             ; from here
+        move.w  d1,d2
+.bl     add.w   FT_CW(a5),d2
+        subq.w  #1,CI_N(sp)
+        beq.s   .bx
+        cmp.b   #' ',1(a4)
+        bne.s   .bx
+        addq.l  #2,a4
+        bra.s   .bl
+.bx     move.w  d2,CI_X(sp)
+        tst.l   d5
+        bmi     .bdone
+        subq.w  #1,d2                   ; to here
+        move.l  CI_TOP(sp),a0
+        move.w  CI_PG(sp),d0            ; a word of the screen
+        move.b  CI_PR(sp),d0
+        move.w  CI_ROWS(sp),d7
+        movem.l d3-d6,-(sp)
+        move.w  d1,d3
+        lsr.w   #3,d3
+        add.w   d3,a0
+        add.w   d3,a0
+        move.w  d2,d4
+        lsr.w   #3,d4
+        sub.w   d3,d4                   ; words after the first one
+        and.w   #7,d1
+        and.w   #7,d2
+        lea     .left(pc),a1
+        moveq   #0,d5
+        move.b  0(a1,d1.w),d5           ; pixels of the first one
+        moveq   #0,d6
+        move.b  8(a1,d2.w),d6           ; and of the last one
+        tst.w   d4
+        bne.s   .two
+        and.w   d6,d5
+.two    mulu    #$0101,d5
+        mulu    #$0101,d6
+        subq.w  #1,d7
+.brow   move.l  a0,a1
+        move.w  (a1),d1                 ; d1 = (d1 and not mask) or (d0 and mask)
+        eor.w   d0,d1
+        and.w   d5,d1
+        eor.w   d1,(a1)+
+        move.w  d4,d2
+        beq.s   .bn
+        subq.w  #2,d2
+        bmi.s   .bl1
+.bm     move.w  d0,(a1)+
+        dbra    d2,.bm
+.bl1    move.w  (a1),d1
+        eor.w   d0,d1
+        and.w   d6,d1
+        eor.w   d1,(a1)
+.bn     lea     SCRB(a0),a0
+        dbra    d7,.brow
+        movem.l (sp)+,d3-d6
+.bdone  tst.w   CI_N(sp)
+        bne     .ch
+        bra     .out
+.left   dc.b    $FF,$7F,$3F,$1F,$0F,$07,$03,$01
+        dc.b    $80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
 
 ; character d4 at d0 (left), d1 (top of the cell); font a5, advance d6 and
 ; glyph x in the form d3 (char_w). The rows go from the bottom one up so the

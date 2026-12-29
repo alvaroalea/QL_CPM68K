@@ -258,6 +258,8 @@ f_wboot:
         move.l  d0,a0
         jmp     (a0)
 .ccp    clr.l   gh_catch
+        clr.l   g_fnt                   ; (it was in the memory of the program)
+        move.w  #1,g_font
         jmp     _ccp                    ; resets the stack itself
 
 f_getseg:
