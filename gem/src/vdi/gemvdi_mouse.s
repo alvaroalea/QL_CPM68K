@@ -14,6 +14,8 @@ mouse_init:
         move.w  #1,hide_cnt             ; hidden until v_show_c
         clr.b   m_drawn
         clr.b   draw_flag
+        clr.b   m_busy
+        clr.b   m_auto
         clr.w   mbut
         lea     m_rts(pc),a0
         move.l  a0,user_but
@@ -67,6 +69,8 @@ vdi_tick:
         beq     .x
         tst.w   hide_cnt
         bne     .x
+        tst.b   m_busy                  ; the program is at it: next tick
+        bne     .x
         clr.b   draw_flag
         bsr     cur_undraw
         move.w  newx,d0
@@ -97,22 +101,26 @@ hide_c:
         bsr     cur_undraw
 .x      rts
 
+; m_busy: vdi_tick must not draw while the program does. Else it draws one
+; more, which is then saved as the background and stays on the screen
 ; d0 = 0: show whatever the count, else undo one hide
 show_c:
         tst.w   hide_cnt
         beq     .x
+        st      m_busy
         tst.w   d0
         bne     .dec
         clr.w   hide_cnt
         bra     .draw
 .dec    subq.w  #1,hide_cnt
-        bne     .x
+        bne     .nb
 .draw   clr.b   draw_flag
         movem.l d0-d1,-(sp)
         move.w  gcurx,d0
         move.w  gcury,d1
         bsr     cur_draw
         movem.l (sp)+,d0-d1
+.nb     clr.b   m_busy
 .x      rts
 
 v_hide_c:
@@ -219,6 +227,7 @@ cur_undraw:
 vsc_form:
         move.l  a2,a0
 set_form:
+        st      m_busy
         move.b  m_drawn,-(sp)
         bsr     cur_undraw
         move.w  (a0)+,m_hx
@@ -247,7 +256,8 @@ set_form:
         move.w  gcurx,d0
         move.w  gcury,d1
         bsr     cur_draw
-.x      rts
+.x      clr.b   m_busy
+        rts
 
 arrow:  dc.w    0,0,1,0,1
         dc.w    $C000,$E000,$F000,$F800,$FC00,$FE00,$FF00,$FF80

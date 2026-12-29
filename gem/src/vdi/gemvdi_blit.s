@@ -162,6 +162,7 @@ blt_setup:
 ; vro_cpyfm: intin[0] = logic operation
 ; =============================================================================
 vro_cpyfm:
+        bsr     mouse_off_if
         bsr     blt_setup
         beq     .x
         move.l  v_intin,a2
@@ -174,11 +175,12 @@ vro_cpyfm:
         move.l  a0,bopr
         clr.b   bmono
         bsr     blit
-.x      rts
+.x      bra     mouse_on_if
 
 ; vrt_cpyfm: monochrome source, intin[0] = writing mode, intin[1..2] =
 ; colours of the 1 and 0 bits
 vrt_cpyfm:
+        bsr     mouse_off_if
         bsr     blt_setup
         beq     .x
         cmp.w   #1,fsrc+F_PL
@@ -197,7 +199,7 @@ vrt_cpyfm:
         move.b  0(a0,d0.w),bbg
         st      bmono
         bsr     blit
-.x      rts
+.x      bra     mouse_on_if
 
 ; ---- the copy: bsx bsy bw bh bdx bdy, fsrc fdst, bmono (vrt) / bopr (vro)
 ; Line by line: the source line (a2) is gathered into rowbuf aligned to the destination

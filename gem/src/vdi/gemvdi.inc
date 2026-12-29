@@ -61,6 +61,8 @@ vpen            rs.b    16
 draw_flag       rs.b    1
 m_drawn         rs.b    1
 m_auto          rs.b    1
+m_busy          rs.b    1               ; the program is drawing the cursor
+                rs.b    1
 blm             rs.b    1
 brm             rs.b    1
 bmono           rs.b    1

@@ -30,10 +30,14 @@ import cpmprg  # noqa: E402
 CPM = os.path.join(SRC, 'cpm')
 FONTS = ('IBMHSS10.FNT', 'IBMHSS14.FNT', 'IBMHSS18.FNT', 'IBMHSS36.FNT')
 # the disks
-DISK1 = ['GEM.68K', 'DDQL.SYS', 'GEM.SYS', 'GEM.RSC', 'DESKTOP.APP', 'DESKTOP.RSC',
+# drivers in src/mouse: file, source, definitions. MOUSE.SYS is a copy of the first
+MICE = (('QIMI', 'qimi', ()), ('QIMSI', 'qimsi', ()),
+        ('SER1MSYS', 'serial', ('PORT=0', 'MSYS=1')), ('SER2MSYS', 'serial', ('PORT=1', 'MSYS=1')),
+        ('SER1MICR', 'serial', ('PORT=0', 'MSYS=0')), ('SER2MICR', 'serial', ('PORT=1', 'MSYS=0')))
+DISK1 = ['GEM.68K', 'DDQL.SYS', 'MOUSE.SYS', 'GEM.SYS', 'GEM.RSC', 'DESKTOP.APP', 'DESKTOP.RSC',
          'DESKTOP.INF', 'DESKLO.ICN', 'DESKHI.ICN', 'TERM.APP', 'EXIT.68K',
          'QLFMT.68K', 'NOTEPAD.APP', 'FONDO.APP', 'WALLPAPR.DAT', 'DOODLE.APP', 'DOODLE.RSC',
-         'MINES.APP', 'KLONDIKE.APP', 'ASSIGN.SYS'] + list(FONTS) + ['README.TXT']
+         'MINES.APP', 'KLONDIKE.APP', 'ASSIGN.SYS'] + [m[0] + '.MOU' for m in MICE] + list(FONTS) + ['README.TXT']
 DISK2 = ['RCS.APP', 'RCS.RSC', 'FREECELL.APP', 'HELLO.APP']
 
 INF = """#E 7B 
@@ -67,7 +71,15 @@ README = """GEM for CP/M-68K on the Sinclair QL
   B:GEM            starts the Desktop
   B:GEM MINES.APP  starts only that application
 
-It needs a QIMI mouse and the BIOS of this version of CP/M-68K.
+It needs the BIOS of this version of CP/M-68K and a mouse. MOUSE.SYS is its
+driver: at first the one of the QIMI. To change it, copy another one, once:
+
+  PIP B:MOUSE.SYS=B:QIMSI.MOU
+
+  QIMI.MOU       QIMI               QIMSI.MOU      QIMSI (PS/2)
+  SER1MICR.MOU   Microsoft, SER1    SER2MICR.MOU   Microsoft, SER2
+  SER1MSYS.MOU   Mouse Systems,     SER2MSYS.MOU   Mouse Systems,
+                 SER1                              SER2
 
 Options > CP/M Terminal opens a window with the prompt of CP/M. The
 programs that write text through CP/M work in it; EXIT, or the closing box of
@@ -84,9 +96,9 @@ def out(n):
     return os.path.join(OUT, n)
 
 
-def asm(src, name, incs=()):
+def asm(src, name, incs=(), defs=()):
     cpmprg.build(os.path.join(SRC, src), out(name), [os.path.dirname(os.path.join(SRC, src)), CPM]
-                 + list(incs), (), out(os.path.splitext(name)[0].lower() + '.map'))
+                 + list(incs), defs, out(os.path.splitext(name)[0].lower() + '.map'))
 
 
 def py(script, *a):
@@ -104,6 +116,9 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     common.sysfont(open(os.path.join(TOP, 'build', 'font.bin'), 'rb').read(), out('sysfont.bin'))
     asm('cpm/ddql.s', 'DDQL.SYS', [os.path.join(SRC, 'vdi'), OUT])
+    for name, src, defs in MICE:
+        asm('mouse/%s.s' % src, name + '.MOU', defs=defs)
+    shutil.copy(out(MICE[0][0] + '.MOU'), out('MOUSE.SYS'))
     asm('dri/gem.s', 'GEM.SYS')
     asm('cpm/loader.s', 'GEM.68K')
     asm('dri/desktop.s', 'DESKTOP.APP')

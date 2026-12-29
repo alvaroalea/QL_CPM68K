@@ -1,0 +1,17 @@
+# Trump Card without add-on: FLP1-FLP3, each letter its own drive; D: is missing
+tcrom TCROM
+disk 0 test/boot.img
+disk 1 test/drv2.img
+disk 2 test/drv3.img
+reset
+run 5000
+key 57 0
+wait A> 40000
+type DIR A:PIP.*\n
+wait A: PIP 8000
+type DIR B:\n
+wait B: TWO 8000
+type DIR C:\n
+wait C: THREE 8000
+type DIR D:\n
+wait read error on drive D 20000

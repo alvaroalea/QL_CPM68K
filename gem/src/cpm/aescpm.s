@@ -63,8 +63,14 @@ tpa_call:
 
 ; ---- the end of GEM: all as it was, back to the CCP
 cpm_end:
-        move.w  #$2700,sr
         lea     app_ssp.l,sp
+        move.l  cl_hook.l,a0
+        move.l  GH_END(a0),d0           ; the driver of the mouse
+        beq.s   .noend
+        move.w  #$2000,sr
+        move.l  d0,a1
+        jsr     (a1)
+.noend  move.w  #$2700,sr
         move.l  cl_hook.l,a0
         moveq   #GH_SIZE/2-1,d0
 .z      clr.w   (a0)+

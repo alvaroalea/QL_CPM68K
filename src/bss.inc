@@ -26,6 +26,7 @@ ql_nextblk      rs.w    1
 ql_nextent      rs.w    1
 ql_ndir         rs.w    1
                 rs.w    1
+fd_plug         rs.w    1               ; 0, or 4 with the add-on for four drives
 drv_type        rs.b    NDRIVES
 headpos         rs.b    NDRIVES
 fd_lastctl      rs.b    1
@@ -103,9 +104,10 @@ sav_y           rs.w    1
                 rs.w    1
 ; hooks of a window system (gem.s; the order is known outside)
 gh_gsx          rs.l    1
+gh_int          rs.l    1
+gh_tick         rs.l    1
 gh_move         rs.l    1
 gh_but          rs.l    1
-gh_tick         rs.l    1
 gh_conin        rs.l    1
 gh_const        rs.l    1
 gh_conout       rs.l    1
@@ -113,5 +115,8 @@ gh_wboot        rs.l    1
 gh_catch        rs.l    1
 gh_exit         rs.l    1
 gh_lock         rs.w    1
+gh_port         rs.w    1
+gh_end          rs.l    1
+gh_ack          rs.l    1               ; (stays when the rest is cleared)
 gk_shift        rs.w    1               ; SHIFT CTRL ALT, and when they were read
 gk_when         rs.l    1

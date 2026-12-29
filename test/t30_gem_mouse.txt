@@ -1,0 +1,655 @@
+# GEM: the mouse pointer leaves no traces when it moves while the menus drop
+disk 0 test/boot.img
+disk 1 test/gem.img
+start 0xF0000
+wait A> 8000
+type B:GEM\n
+run 40000
+mouse -300 -200
+run 6000
+snap
+mouse 40 250
+run 3000
+mouse 20 0
+run 150
+mouse 40 9
+run 40
+mouse 40 5
+run 90
+mouse 30 -12
+run 90
+mouse -30 0
+run 260
+mouse 40 -4
+run 260
+mouse 20 -12
+run 410
+mouse -20 -12
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 10 0
+run 90
+mouse 40 5
+run 90
+mouse 40 -12
+run 90
+mouse 20 9
+run 260
+mouse -20 -4
+run 40
+mouse 40 -12
+run 90
+mouse 40 -4
+run 90
+mouse 40 -4
+run 150
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -10 -4
+run 410
+mouse 30 -4
+run 90
+mouse 30 -4
+run 260
+mouse -10 -12
+run 150
+mouse 10 -4
+run 90
+mouse -10 -12
+run 150
+mouse -10 9
+run 410
+mouse -30 9
+run 150
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -30 0
+run 150
+mouse 40 0
+run 260
+mouse 30 0
+run 90
+mouse 10 5
+run 90
+mouse -30 0
+run 40
+mouse 30 0
+run 260
+mouse -30 9
+run 260
+mouse -10 5
+run 410
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 40 -12
+run 260
+mouse -30 -4
+run 410
+mouse -20 -12
+run 90
+mouse 40 5
+run 150
+mouse 20 0
+run 410
+mouse -10 5
+run 40
+mouse 20 0
+run 150
+mouse -30 5
+run 40
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -20 0
+run 410
+mouse 20 0
+run 90
+mouse -10 0
+run 410
+mouse -30 0
+run 150
+mouse -10 -4
+run 40
+mouse 30 -4
+run 150
+mouse 10 -4
+run 40
+mouse -30 9
+run 410
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 10 -12
+run 90
+mouse 30 9
+run 150
+mouse 40 0
+run 260
+mouse 30 5
+run 90
+mouse -30 -12
+run 260
+mouse -10 -4
+run 90
+mouse 30 9
+run 90
+mouse 30 5
+run 40
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -20 5
+run 150
+mouse -20 -12
+run 260
+mouse -10 -4
+run 260
+mouse 20 -4
+run 410
+mouse 600 -100
+run 3000
+button L 1
+run 100
+button L 0
+run 3000
+mouse -600 -300
+run 6000
+expectsame 0 0 511 255
+mouse 40 250
+run 3000
+mouse -10 -4
+run 260
+mouse 30 -12
+run 40
+mouse 40 9
+run 40
+mouse -10 9
+run 40
+mouse 20 -4
+run 40
+mouse -30 5
+run 260
+mouse -30 -4
+run 40
+mouse 20 5
+run 40
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 40 9
+run 40
+mouse -20 9
+run 40
+mouse 20 9
+run 260
+mouse -30 -4
+run 40
+mouse 20 -4
+run 150
+mouse 10 -4
+run 410
+mouse -30 9
+run 150
+mouse 20 -4
+run 40
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 20 9
+run 90
+mouse -10 -12
+run 410
+mouse 30 -12
+run 410
+mouse -30 9
+run 90
+mouse 10 9
+run 260
+mouse 40 0
+run 260
+mouse 20 5
+run 150
+mouse -10 -4
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 30 -4
+run 40
+mouse 20 0
+run 410
+mouse 10 0
+run 260
+mouse -10 9
+run 40
+mouse -30 9
+run 260
+mouse -20 0
+run 90
+mouse 10 5
+run 40
+mouse 30 -12
+run 410
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 20 0
+run 150
+mouse 30 0
+run 410
+mouse 10 9
+run 260
+mouse -30 -12
+run 150
+mouse 10 -12
+run 40
+mouse 30 0
+run 410
+mouse 30 5
+run 150
+mouse 30 5
+run 150
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -30 5
+run 150
+mouse -20 9
+run 40
+mouse 10 -12
+run 90
+mouse 40 0
+run 90
+mouse 30 -4
+run 260
+mouse 10 5
+run 40
+mouse -20 5
+run 260
+mouse 20 0
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 40 5
+run 410
+mouse -10 5
+run 150
+mouse 30 5
+run 90
+mouse -20 -12
+run 90
+mouse -20 -4
+run 90
+mouse -30 5
+run 410
+mouse -20 0
+run 150
+mouse -30 -4
+run 260
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 20 0
+run 410
+mouse 20 0
+run 90
+mouse 30 9
+run 410
+mouse 30 -12
+run 260
+mouse 600 -100
+run 3000
+button L 1
+run 100
+button L 0
+run 3000
+mouse -600 -300
+run 6000
+expectsame 0 0 511 255
+mouse 40 250
+run 3000
+mouse 20 5
+run 150
+mouse -10 0
+run 90
+mouse 40 9
+run 150
+mouse -30 -12
+run 90
+mouse 10 5
+run 150
+mouse 40 9
+run 150
+mouse 30 5
+run 90
+mouse 20 -12
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 40 -4
+run 90
+mouse 30 9
+run 410
+mouse 40 -4
+run 150
+mouse 20 -12
+run 40
+mouse -10 5
+run 40
+mouse 20 5
+run 410
+mouse -20 5
+run 410
+mouse -10 -12
+run 260
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -10 9
+run 40
+mouse 40 0
+run 40
+mouse 10 0
+run 410
+mouse 40 -12
+run 260
+mouse -20 -12
+run 410
+mouse -20 -4
+run 410
+mouse -10 -12
+run 150
+mouse -30 0
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 30 9
+run 410
+mouse 20 9
+run 90
+mouse -10 0
+run 150
+mouse -10 -4
+run 150
+mouse -30 9
+run 410
+mouse 40 0
+run 150
+mouse -30 -12
+run 150
+mouse -30 5
+run 150
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 10 -12
+run 90
+mouse -10 0
+run 40
+mouse 30 5
+run 40
+mouse 20 9
+run 410
+mouse 30 -4
+run 260
+mouse 10 9
+run 260
+mouse -20 -4
+run 150
+mouse -20 -12
+run 90
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -30 9
+run 150
+mouse 40 0
+run 150
+mouse -30 -4
+run 260
+mouse -30 0
+run 150
+mouse 30 5
+run 260
+mouse -30 9
+run 40
+mouse 20 -4
+run 90
+mouse 20 0
+run 410
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse -20 0
+run 40
+mouse 30 5
+run 410
+mouse 10 5
+run 90
+mouse 20 5
+run 410
+mouse 30 5
+run 40
+mouse 10 -4
+run 90
+mouse 10 0
+run 90
+mouse -10 9
+run 40
+mouse 0 40
+run 200
+mouse 300 -90
+run 300
+button L 1
+run 100
+button L 0
+run 700
+mouse -600 200
+run 800
+mouse 45 0
+run 500
+mouse 30 9
+run 410
+mouse 20 5
+run 40
+mouse 40 0
+run 410
+mouse -20 9
+run 90
+mouse 600 -100
+run 3000
+button L 1
+run 100
+button L 0
+run 3000
+mouse -600 -300
+run 6000
+expectsame 0 0 511 255

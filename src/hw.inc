@@ -43,6 +43,7 @@ FDCTL_SIDE      equ     $08
 ; WD1770 commands (h=1: no spin-up sequence, motor is driven by FDCCTL)
 WD_RESTORE      equ     $08
 WD_SEEK         equ     $18
+WD_STEPIN       equ     $58
 WD_READ         equ     $88
 WD_WRITE        equ     $AA             ; P=1 (no precompensation), as Trump Card
 WD_WTRACK       equ     $FA
@@ -56,6 +57,4 @@ WD_E            equ     $04             ; 30 ms head settle on type II/III
 OSCARD_TOGGLE   equ     $3FE
 
 ; QIMI mouse interface
-QIMI_BUT        equ     $1BF9C          ; bit 5 left, bit 4 right (0 = pressed)
-QIMI_MOVE       equ     $1BFBC          ; bit 2 x moved, bit 5 y moved
-QIMI_ACK        equ     $1BFBE          ; read: allow the next interrupt
+QIMI_ACK        equ     $1BFBE          ; read: take the interrupt, allow the next

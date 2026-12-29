@@ -37,6 +37,9 @@ programa `boot` muestra un aviso.
 | C:   | FLP3_ | CP/M |
 | D:   | FLP4_ | CP/M |
 
+Al arrancar, el BIOS busca el adaptador de cuatro unidades (un 74LS138) igual que
+la ROM de la Trump Card. Sin él, D: usa la línea DS2, que la tarjeta no trae conectada.
+
 - **Discos QL (QDOS nivel 1, 'QL5A')**: el BIOS construye en memoria un
   directorio CP/M a partir del directorio QDOS y lee los ficheros a través del
   mapa QDOS. `cpm68k_bin` aparece como `CPM68K.BIN` y `pip_68k` como
@@ -193,7 +196,8 @@ $20000 parado por handshake, $40000 abierto), 35 vaciar el anillo, 36
 abrir/cerrar el receptor, 37 leer el IPC ahora, 38 leer la configuración (`d1`=0/1 puerto, 2 AUX/LST, 3
 IPC: 1 = Hermes, 0 = 8049).
 La función 15 (LISTST) devuelve el estado real de la impresora. Otras: 39 acceso
-directo a sectores, 40 dirección del bloque de configuración, 41 aplicarlo.
+directo a sectores, 40 dirección del bloque de configuración, 41 aplicarlo,
+44 byte recibido por el puerto `d1` (-1: ninguno).
 El código está en `src/ser.s`.
 
 ### Transferencia de ficheros: KERMIT
@@ -271,9 +275,16 @@ el locator: ENTER marca un punto, ESC sale.
 ### Entorno de ventanas: GEM
 
 `make gem` crea `build/gem/gem.img`, un disco nativo de CP/M para B: con
-**GEM** (AES, Desktop, bloc de notas, juegos...). Se arranca con `B:GEM` y necesita un ratón QIMI. **Options
+**GEM** (AES, Desktop, bloc de notas, juegos...). Se arranca con `B:GEM` y necesita un ratón (QIMI, QIMSI o serie). **Options
 \> CP/M Terminal** abre una ventana con el prompt de CP/M. Detalles en
 [`gem/README.md`](gem/README.md).
+
+### Dibujo: CAD.68K
+
+`make cad` crea `build/cad/cad.img`, un disco para B: con un programa de dibujo
+2D con los comandos de AutoCAD 10. Lee DXF y DWG de Release 10, graba DXF e
+imprime en plotter HPGL.
+Detalles en [`extras/cad/README.md`](extras/cad/README.md).
 
 ### Mapa de memoria con CP/M en marcha
 

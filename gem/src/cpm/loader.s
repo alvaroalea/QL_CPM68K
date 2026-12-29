@@ -3,7 +3,8 @@
 ; =============================================================================
 ; loader.s - GEM.68K: starts GEM from the CP/M-68K prompt
 ;
-; Loads DDQL.SYS (the GSX driver) and GEM.SYS (the AES) with the program
+; Loads DDQL.SYS (the GSX driver), MOUSE.SYS (the driver of the mouse, a copy of
+; one of the .MOU files) and GEM.SYS (the AES) with the program
 ; loader of the BDOS (function 59) at the top of the TPA, lowers the TPA below
 ; them, so that the applications are loaded where any CP/M program is, and
 ; jumps to the AES. The end of the AES (gem.s, aescpm.s) puts all this back.
@@ -24,6 +25,8 @@ __start:
         bsr     bios
         cmp.l   #-1,d0
         beq     .old
+        cmp.l   #$400,d0                ; (the BIOS that had the QIMI inside)
+        blo     .old
         move.l  d0,a4
         tst.l   (a4)
         bne     .twice                  ; (from the terminal of GEM)
@@ -44,6 +47,10 @@ __start:
         bsr     load
         bne     .bad
         move.l  a3,drv
+        lea     f_mou(pc),a2
+        bsr     load
+        bne     .bad
+        move.l  a3,mou
         lea     f_aes(pc),a2
         bsr     load
         bne     .bad
@@ -57,6 +64,10 @@ __start:
         move.l  drv,a0
         move.l  8(a0),a0
         jsr     (a0)                    ; the driver takes the screen
+        move.l  mou,a1
+        move.l  8(a1),a1
+        move.l  a4,a0
+        jsr     (a1)                    ; and then the one of the mouse
         lea     $80(a5),a0              ; our command line
         lea     $80(a6),a1
         moveq   #31,d0
@@ -132,17 +143,19 @@ load:   lea     fcb,a0
         rts
 
 f_drv:  dc.b    "DDQL    SYS"
+f_mou:  dc.b    "MOUSE   SYS"
 f_aes:  dc.b    "GEM     SYS"
 m_load: dc.b    13,10,"GEM for CP/M-68K: loading...",13,10,"$"
 m_old:  dc.b    13,10,"GEM needs a newer BIOS (CP/M-68K for the Sinclair QL).",13,10,"$"
 m_twice: dc.b   13,10,"GEM is already running.",13,10,"$"
-m_bad:  dc.b    13,10,"DDQL.SYS or GEM.SYS missing on this drive, or not enough memory.",13,10,"$"
+m_bad:  dc.b    13,10,"DDQL.SYS, MOUSE.SYS or GEM.SYS missing on this drive, or not enough memory.",13,10,"$"
         even
 __data:
 __end_data:
 __bss           equ     __end_data
                 rsset   __bss
 drv             rs.l    1
+mou             rs.l    1
 oldtop          rs.l    1
 tpa             rs.w    1               ; BDOS 63: flags, low, high
                 rs.l    2

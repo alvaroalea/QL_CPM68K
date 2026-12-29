@@ -1,0 +1,41 @@
+# the QIMI cannot stop its interrupt: move it after the end of GEM (and before the
+# first time), CP/M goes on, and GEM starts again with its mouse
+disk 0 test/boot.img
+disk 1 test/gem.img
+start 0xF0000
+wait A> 8000
+mouse 9 9
+run 500
+type B:GEM\n
+run 40000
+expectcol 300 4 3
+# File > Quit
+mouse -190 122
+run 2500
+mouse 0 -102
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+wait A> 3000
+mouse 30 -40
+run 2000
+type DIR B:TERM.*\n
+wait TERM     APP 5000
+mouse -20 40
+type B:GEM\n
+run 40000
+expectcol 300 4 3
+mouse -190 122
+run 2500
+mouse 0 -102
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+wait A> 3000
+mouse -30 40
+type DIR B:EXIT.*\n
+wait EXIT     68K 5000

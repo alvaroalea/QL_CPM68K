@@ -1138,16 +1138,21 @@ v_pline:
 
 ; mouse off while drawing when the cursor is shown and the caller did not
 ; hide it (the AES always does, plain VDI programs may not)
+; (m_auto counts: a primitive may call another one)
 mouse_off_if:
+        tst.b   m_auto
+        bne     .n
         tst.w   hide_cnt
         bne     .x
-        st      m_auto
+        addq.b  #1,m_auto
         bra     hide_c
+.n      addq.b  #1,m_auto
 .x      rts
 mouse_on_if:
         tst.b   m_auto
         beq     .x
-        clr.b   m_auto
+        subq.b  #1,m_auto
+        bne     .x
         moveq   #1,d0
         bra     show_c
 .x      rts

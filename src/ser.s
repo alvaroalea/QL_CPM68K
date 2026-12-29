@@ -57,6 +57,7 @@
 ;   35 d1.w = port: empty the receive buffer
 ;   36 d1.w = port, d2.w = 1 open / 0 close the receiver
 ;   37 poll the IPC now (for fast programs)
+;   44 d1.w = port -> d0 = byte received, or -1: none. It does not open it
 ; =============================================================================
 
 IPC_OPEN        equ     2               ; +port
@@ -218,6 +219,10 @@ ser_openp:
 .x      rts
 
 ser_closep:
+        move.w  d3,d0
+        addq.w  #1,d0
+        cmp.w   gh_port,d0              ; the mouse is there
+        beq.s   .x
         lea     ser_open,a0
         tst.b   0(a0,d3.w)
         beq.s   .x
@@ -310,6 +315,9 @@ ser_put:
         addq.w  #1,0(a0,d0.w)
         rts
 
+; BIOS 44: d1.w = port (0/1) -> d0.l = byte, or -1 when empty
+f_sergetc:
+        move.w  d1,d3
 ; d3 = port -> d0.l = byte, or -1 when empty
 ser_getc:
         move.w  d3,d0

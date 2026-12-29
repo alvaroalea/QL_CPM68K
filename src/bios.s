@@ -42,7 +42,7 @@
 NDRIVES         equ     4
 NQLDRV          equ     2               ; drives that can hold a QL disk (A,B)
 NTRKBUF         equ     4               ; track buffers (9 sectors each)
-NFUNC           equ     44
+NFUNC           equ     45
 SER_RXSZ        equ     256             ; serial receive ring (power of 2 <= 256)
 
 ; drive types
@@ -132,10 +132,12 @@ hw_init:
         move.b  #0,PC_MCTRL
         dbra    d0,.mdv
         move.b  #2,PC_MCTRL
+        move.l  #QIMI_ACK,gh_ack
         move.b  #0,FDCCTL               ; floppies: deselect, motor off
         move.b  #WD_FINT,FDC+FDC_CMD
         bsr     delay_short
         move.b  FDC+FDC_STAT,d0         ; clear INTRQ
+        bsr     fd_detect               ; three drives or the add-on for four
         moveq   #NDRIVES-1,d0
         lea     headpos,a0
 .hp     move.b  #$FF,(a0)+              ; head positions unknown
@@ -239,8 +241,9 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_rawio-ftab            ; 39 QL: read / write disk sectors
         dc.w    f_cfgadr-ftab           ; 40 QL: address of the configuration
         dc.w    f_cfgset-ftab           ; 41 QL: the configuration has changed
-        dc.w    f_gemhook-ftab          ; 42 QL: hooks of a window system (gem.s)
-        dc.w    f_gemkey-ftab           ; 43 QL: keys, ticks, mouse for it
+        dc.w    f_gemkey-ftab           ; 42 QL: keys, ticks for a window system
+        dc.w    f_gemhook-ftab          ; 43 QL: hooks for it (gem.s)
+        dc.w    f_sergetc-ftab          ; 44 QL: byte received by port d1
 
 f_nop:  moveq   #0,d0
         rts
@@ -338,12 +341,16 @@ int_level2:
         move.b  d0,PC_INTR              ; acknowledge (masks stay 0)
         btst    #4,d0
         beq.s   .noext
-        tst.l   gh_move                 ; QIMI mouse in use
-        beq.s   .nomou
+        move.l  gh_ack,a0
+        move.l  gh_int,d1               ; driver of a mouse
+        beq.s   .nodrv
+        move.l  d1,a0
         move.w  d0,-(sp)
-        bsr     qimi_int
+        jsr     (a0)
         move.w  (sp)+,d0
-.nomou  tst.b   fd_busy
+        bra.s   .fdc
+.nodrv  tst.b   (a0)                    ; none: only take the interrupt
+.fdc    tst.b   fd_busy
         bne.s   .noext
         move.b  FDC+FDC_STAT,d1         ; just in case the TC raises EXTINT
 .noext  btst    #3,d0
@@ -357,10 +364,15 @@ int_level2:
         bne.s   .nomot
         move.b  #0,FDCCTL               ; motor off, deselect
         move.b  #$FF,fd_lastctl
-.nomot  btst    #0,ticks+3
+.nomot  tst.b   ser_nopen               ; every frame if a port is open,
+        bne.s   .kbd                    ; else every other one
+        btst    #0,ticks+3
         bne.s   .nokbd
-        bsr     kbd_poll
-.nokbd  bsr     gem_frame
+.kbd    bsr     kbd_poll
+.nokbd  move.l  gh_tick,d0
+        beq.s   .out
+        move.l  d0,a0
+        jsr     (a0)
 .out    movem.l (sp)+,d0-d7/a0-a6
         rte
 

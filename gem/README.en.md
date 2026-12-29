@@ -17,7 +17,7 @@ makes two native CP/M disks in `build/gem/`:
 - **`gemapps.img`**: RCS, FREECELL and HELLO.
 
 It needs the BIOS of this repository (`make`), because it uses functions 42 and 43,
-and a **QIMI** mouse: no other is supported.
+and a **QIMI**, **QIMSI** or **serial** mouse.
 
 | Command | What it does |
 |---------|--------------|
@@ -25,6 +25,34 @@ and a **QIMI** mouse: no other is supported.
 | `B:GEM MINES.APP` | starts only that application; its end goes back to the CCP |
 
 **File > Quit** goes back to the CP/M prompt.
+
+### The mouse
+
+`MOUSE.SYS` is the driver of the mouse, at first the one of the QIMI. To change it, copy
+another one over it, once:
+
+```
+A>PIP B:MOUSE.SYS=B:QIMSI.MOU
+```
+
+| Driver | Mouse |
+|--------|-------|
+| `QIMI.MOU` | QIMI and compatible |
+| `QIMSI.MOU` | QIMSI (PS/2). Written from the emulation of sQLux, not tried on a real one |
+| `SER1MICR.MOU`, `SER2MICR.MOU` | Microsoft serial (2 buttons) in SER1 or SER2 |
+| `SER1MSYS.MOU`, `SER2MSYS.MOU` | Mouse Systems serial (3 buttons; the middle one is not used) in SER1 or SER2 |
+
+The serial ones run at 1200 baud and have only been tried in `qlemu`. While GEM runs:
+
+- The port of the mouse is its own: no program should use it, and its speed must not be
+  changed, nor the settings saved with `SETUP` from the terminal (it would save 1200). At
+  the end of GEM it is closed and gets its speed back. Remember that `AUX:` is SER1 and
+  `LST:` SER2.
+- With an **8049** there is only one speed: the mouse stops if a program opens the other port,
+  until it ends, and all that is sent (the printer) goes at 1200 baud. With a **Hermes** each
+  port has its own.
+- The cable has to power the mouse from the lines of the port. The QL gives very little
+  current (10 mA according to the manual of SERMouse, which has the wiring).
 
 ### The terminal
 
@@ -54,8 +82,9 @@ the same control codes, highlight and reverse video).
 
 | File on the disk | Source | What it is |
 |------------------|--------|------------|
-| `GEM.68K` | `src/cpm/loader.s` | loads the next two at the top of the TPA (BDOS 59), lowers its limit (BDOS 63) and jumps to the AES |
+| `GEM.68K` | `src/cpm/loader.s` | loads the next three at the top of the TPA (BDOS 59), lowers its limit (BDOS 63) and jumps to the AES |
 | `DDQL.SYS` | `src/cpm/ddql.s`, `src/vdi/` | loadable GSX driver: the VDI |
+| `MOUSE.SYS` | `src/mouse/` | driver of the mouse |
 | `GEM.SYS` | `src/dri/gem.s`, `src/cpm/aescpm.s` | the AES |
 | `DESKTOP.APP` | `src/dri/desktop.s`, `src/cpm/appcpm.s` | the Desktop |
 | `TERM.APP` | `src/apps/term.c`, `term_rt.s` | the terminal |
@@ -70,8 +99,13 @@ the same control codes, highlight and reverse video).
   loaded one at a time at the bottom of the TPA.
 - **Disk errors** of the BDOS (Abort, Retry...) become the alerts of the AES.
 - **The BIOS** (`src/gem.s` of the repository) has two more functions. 42 gives the
-  address of a block of hooks: GSX driver, mouse, console and warm boot. 43 gives the
-  keyboard with scan codes, the 50 Hz counter and the bell. With the hooks at zero the BIOS works as always.
+  keyboard with scan codes, the 50 Hz counter and the bell. 43 gives the address of a
+  block of hooks: GSX driver, interrupts, console and warm boot. With the hooks at zero the BIOS works as always.
+- **The mouse** is not in the BIOS, which only passes on the external and the 50 Hz
+  interrupts. Another mouse takes one file in `src/mouse/` with `m_init` and `m_tick`
+  (see `mouse.inc`) and its name in `MICE` of `tools/build.py`. The QIMI cannot stop asking
+  for interrupts after its first use. So its driver leaves in the BIOS (`gh_ack`) the
+  address to read to take them, and GEM can be left and started again.
 - **TERM.APP** is loaded at the top of the TPA and puts its routines in the console
   hooks. The CCP and the programs run below it unmodified.
 

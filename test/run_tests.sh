@@ -22,6 +22,10 @@ python3 test/kermit_files.py
 python3 tools/cpmdisk.py new test/kermit.img build/kermit/in/BIN.DAT
 "${VASM:-vasmm68k_mot}" -quiet -m68000 -Fbin -o build/SERBOTH.68K test/serboth.s
 python3 tools/cpmdisk.py new test/serial.img build/SERBOTH.68K
+for d in 2:TWO 3:THREE 4:FOUR; do       # one file in each, named after the drive
+    echo "drive ${d%%:*}" > build/${d##*:}.TXT
+    python3 tools/cpmdisk.py new test/drv${d%%:*}.img build/${d##*:}.TXT
+done
 gem=
 if command -v qcc >/dev/null; then      # (GEM needs the C compiler c68)
     python3 gem/tools/build.py >/dev/null
@@ -31,6 +35,7 @@ fi
 fail=0
 for t in test/t*.txt; do
     case $t in *_gem*) [ -n "$gem" ] || { echo "SKIP $t"; continue; };; esac
+    [ -z "$gem" ] || cp build/gem/gem.img test/gem2.img     # (written by some)
     sed "s|TCROM|$TCROM|" "$t" > test/.script
     if ./emu/qlemu "$ROM" build/cpm68k_bin test/.script > "${t%.txt}.log" 2>&1 \
        && grep -q 'RESULT: OK' "${t%.txt}.log"; then

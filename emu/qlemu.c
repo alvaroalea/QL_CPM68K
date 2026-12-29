@@ -13,6 +13,9 @@
  * script commands (one per line, # comments):
  *   disk N FILE [ro]   attach raw 737280 byte image to drive N (0..3)
  *   nocard             no OS card fitted
+ *   sermouse PORT msys|micr   the mouse is a serial one
+ *   qimsi              the mouse is a QIMSI (PS/2, ROM port), not a QIMI
+ *   addon              four drives add-on (74LS138) in the Trump Card
  *   latch              OS card modified to latch (set, not toggle)
  *   start ADDR         load LOADER at ADDR and CALL it in user mode
  *   run MS             run MS milliseconds of emulated time
@@ -264,8 +267,14 @@ static struct {
     uint8_t buf[8192];
 } fdc;
 
+static int addon;               /* 74LS138 add-on for four drives */
+
 static int sel_drive(void)
 {
+    if (addon) {                /* D1 D0 = 00, 10, 01, 11 with the motor on */
+        static const int8_t unit[4] = {0, 2, 1, 3};
+        return (ctl & 4) ? unit[ctl & 3] : -1;
+    }
     switch (ctl & 0x33) {
     case 0x02: return 0;
     case 0x01: return 1;
@@ -347,6 +356,7 @@ static uint8_t fdc_status(void)
         s &= ~0xE6;
         s |= 0xA0;  /* motor on, spun up */
         if (d >= 0 && disk[d] && cyl[d] == 0) s |= 4;
+        if (addon && !(ctl & 4)) s |= 4;    /* how the ROM finds it */
         if (d >= 0 && disk[d] && (now() % MS(200)) < MS(4)) s |= 2;
     } else if (fdc.drq)
         s |= 2;
@@ -372,6 +382,7 @@ static void fdc_command(uint8_t c)
         fdc.type = 1;
         fdc.busy = 1;
         fdc.t_done = t + MS(5);
+        if ((c & 0xF0) >= 0x20) return;      /* step: only used to look at TR00 */
         if (d < 0 || !disk[d]) { fdc.t_done = t + MS(500); fdc.status = 0x10; return; }
         if ((c & 0xF0) == 0x00) { cyl[d] = 0; fdc.track = 0; }
         else if ((c & 0xF0) == 0x10) {
@@ -456,13 +467,43 @@ static void fdc_write(uint32_t a, uint8_t v)
 /* ------------------------------------------------------------ QIMI */
 /* $1BF9C buttons (bit 4 right, bit 5 left, 0 = pressed), $1BFBC movement
  * (bit 2 x moved, bit 4 x direction 1=right, bit 5 y moved, bit 0 y
- * direction 1=up), $1BFBE read/write re-enables the interrupt (EXTINT). */
-static int qimi_dx, qimi_dy, qimi_ready = 1, qimi_left, qimi_right;
+ * direction 1=up). $1BFBE read/write takes the step and enables the interrupt
+ * (EXTINT) for ever: it is asked for again until $1BFBE is accessed. */
+static int qimsi;                       /* the mouse is a QIMSI (below) */
+static int sermouse, sm_msys, sm_but;   /* or a serial one: port, protocol */
+static int qimi_dx, qimi_dy, qimi_ready = 1, qimi_on, qimi_left, qimi_right;
 static uint8_t qimi_move;
+
+/* a packet when the last one is out. 1200 baud, no handshake (serrate). The 7
+ * bits of Microsoft are received as 8, with the stop bit as the high one */
+static void sermouse_step(void)
+{
+    int p = sermouse - 1, but = qimi_left | qimi_right << 1, x, y;
+    unsigned char *o;
+
+    if (ser_inh[p] != ser_int[p] || sline[p].busy ||
+        (!qimi_dx && !qimi_dy && but == sm_but)) return;
+    if (ser_inh[p] > 65000) { ser_inh[p] = ser_int[p] = 0; }
+    x = qimi_dx > 100 ? 100 : qimi_dx < -100 ? -100 : qimi_dx;
+    y = qimi_dy > 100 ? 100 : qimi_dy < -100 ? -100 : qimi_dy;
+    qimi_dx -= x; qimi_dy -= y; sm_but = but;
+    o = ser_in[p] + ser_inh[p];
+    if (sm_msys) {                      /* the movement in two halves */
+        o[0] = 0x80 | (but & 1 ? 0 : 4) | 2 | (but & 2 ? 0 : 1);
+        o[1] = x / 2; o[2] = y / 2; o[3] = x - x / 2; o[4] = y - y / 2;
+        ser_inh[p] += 5;
+    } else {
+        y = -y;
+        o[0] = 0xC0 | (but & 1 ? 0x20 : 0) | (but & 2 ? 0x10 : 0) | (y >> 4 & 12) | (x >> 6 & 3);
+        o[1] = 0x80 | (x & 63); o[2] = 0x80 | (y & 63);
+        ser_inh[p] += 3;
+    }
+}
 
 static void qimi_step(void)
 {
-    if (!qimi_ready || (!qimi_dx && !qimi_dy))
+    if (sermouse) { sermouse_step(); return; }
+    if (qimsi || !qimi_ready || (!qimi_dx && !qimi_dy))
         return;
     qimi_move = 0;
     if (qimi_dx) {
@@ -473,8 +514,44 @@ static void qimi_step(void)
         qimi_dy += qimi_dy > 0 ? -1 : 1;
     }
     qimi_ready = 0;
+    if (!qimi_on) return;
     pc_pending |= 0x10;
     update_irq();
+}
+static void qimi_ack(void)
+{
+    qimi_ready = qimi_on = 1;
+    qimi_move &= ~0x24;                 /* the step flags; the direction stays */
+    pc_pending &= ~0x10;
+    update_irq();
+}
+
+/* ------------------------------------------------------------ QIMSI */
+/* PS/2 mouse in the ROM port, only reads (as sQLux has it): $FEDF status, bit 0
+ * a byte is there, bit 4 it has a wheel; $FEDD the byte; $FEDE take it. The
+ * next byte comes 0.92 ms later, a packet every 10 ms. `mouse' moves it. */
+static int qs_pos = 4, qs_but;
+static uint8_t qs_pkt[4];
+static uint64_t qs_ready, qs_next;
+
+static int qimsi_read(uint32_t a)
+{
+    uint64_t t = now();
+    int but = qimi_left | qimi_right << 1, x, y;
+
+    if (qs_pos == 4 && t >= qs_next && (qimi_dx || qimi_dy || but != qs_but)) {
+        x = qimi_dx > 200 ? 200 : qimi_dx < -200 ? -200 : qimi_dx;
+        y = qimi_dy > 200 ? 200 : qimi_dy < -200 ? -200 : qimi_dy;
+        qimi_dx -= x; qimi_dy -= y; qs_but = but;
+        qs_pkt[0] = 8 | but | (x < 0 ? 0x10 : 0) | (y < 0 ? 0x20 : 0);
+        qs_pkt[1] = x; qs_pkt[2] = y; qs_pkt[3] = 0;
+        qs_pos = 0; qs_next = t + MS(10);
+    }
+    int ready = qs_pos < 4 && t >= qs_ready;
+    if (a == 0xFEDF) return 0x10 | ready;
+    if (a == 0xFEDD) return qs_pkt[qs_pos & 3];
+    if (a == 0xFEDE && ready) { qs_pos++; qs_ready = t + MS(1) * 92 / 100; }
+    return 0;
 }
 
 /* ------------------------------------------------------------ bus */
@@ -485,7 +562,7 @@ static uint8_t io_read(uint32_t a)
     if (a == 0x1BFBC)
         return qimi_move;
     if (a == 0x1BFBE) {
-        qimi_ready = 1;
+        qimi_ack();
         return 0;
     }
     if (a >= 0x1C000 && a < 0x1E000) return fdc_read(a);
@@ -510,7 +587,7 @@ static uint8_t io_read(uint32_t a)
 
 static void io_write(uint32_t a, uint8_t v)
 {
-    if (a == 0x1BFBE) { qimi_ready = 1; return; }
+    if (a == 0x1BFBE) { qimi_ack(); return; }
     if (a >= 0x1C000 && a < 0x1E000) { fdc_write(a, v); return; }
     if (a >= 0x1E000) { ctl = v; return; }
     switch (a & 0x63) {
@@ -532,7 +609,11 @@ static void io_write(uint32_t a, uint8_t v)
         break;
     }
     case 0x03: ipc_write(v); break;
-    case 0x21: pc_pending &= ~(v & 0x1F); update_irq(); break;
+    case 0x21:
+        pc_pending &= ~(v & 0x1F);
+        if (qimi_on && !qimi_ready) pc_pending |= 0x10;     /* still asks */
+        update_irq();
+        break;
     default: break;
     }
 }
@@ -548,6 +629,7 @@ static unsigned rd8(uint32_t a)
     if (a < 0x400 && card_on) return card[a];
     if (a < 0xC000) return rom[a];
     if (a >= 0x10000 && a < 0x18000 && have_tcrom) return tcrom[a - 0x10000];
+    if (qimsi && a >= 0xFED0 && a < 0xFEE0) return qimsi_read(a);
     if (a < 0x18000) return 0;
     if (a < 0x20000) return io_read(a);
     return mem[a];
@@ -933,6 +1015,13 @@ int main(int argc, char **argv)
             }
         }
         else if (!strcmp(cmd, "latch")) card_latch = 1;
+        else if (!strcmp(cmd, "addon")) addon = 1;
+        else if (!strcmp(cmd, "qimsi")) qimsi = 1;
+        else if (!strcmp(cmd, "sermouse")) {
+            sermouse = atoi(rest);
+            sm_msys = strstr(rest, "msys") != NULL;
+            sline[sermouse - 1].rate = 1200; sline[sermouse - 1].nohs = 1;
+        }
         else if (!strcmp(cmd, "fdclog")) fdclog = atoi(rest);
         else if (!strcmp(cmd, "bp")) bps[nbps++] = strtoul(rest, 0, 0);
         else if (!strcmp(cmd, "gemdos")) {  /* gemdos TRAP1_ENTRY RTE_ADDR */

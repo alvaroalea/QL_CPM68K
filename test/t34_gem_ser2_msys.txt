@@ -1,0 +1,46 @@
+# GEM: Mouse Systems mouse in SER2, 8049. A program that opens the other port stops it
+# until it ends
+disk 0 test/boot.img
+disk 1 test/gem2.img
+sermouse 2 msys
+start 0xF0000
+wait A> 8000
+type PIP B:MOUSE.SYS=B:SER2MSYS.MOU\n
+run 15000
+type B:GEM\n
+run 40000
+# Options > CP/M Terminal
+mouse -112 122
+run 2500
+mouse 20 -62
+run 1000
+button L 1
+run 200
+button L 0
+run 20000
+expectcol 300 200 3
+type A:SERTERM\n
+run 9000
+# (this movement is lost)
+mouse 60 0
+run 1500
+type ^]
+run 9000
+type B:EXIT\n
+run 25000
+expectcol 300 200 2
+# the end of a program has not closed the port of the mouse: File > Quit
+mouse -99 62
+run 2000
+mouse 0 -102
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+wait B> 3000
+# the port is closed and has its speed again
+type A:SERCFG\n
+run 3000
+expect SER2 9600
+expectnot 1200

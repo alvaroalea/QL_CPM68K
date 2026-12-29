@@ -24,8 +24,11 @@ TB_SIZE         equ     TB_DATA+9*512
 SECS            equ     9
 STEP_RATE       equ     0               ; WD1770 r1r0: 0=6ms 1=12 2=20 3=30
 MOTOR_TICKS     equ     150             ; motor off after 3 s idle
+; drive select bits of FLP1-FLP4, like the ROM of the card (fd_plug = 0 or 4)
 selcodes:
-        dc.b    $02,$01,$10,$20         ; FLP1 DS0, FLP2 DS1, FLP3 DS3, FLP4 DS2
+        dc.b    $02,$01,$10,$20         ; the lines: DS0, DS1, DS3, DS2
+        dc.b    $00,$02,$01,$03         ; add-on for four drives: a 74LS138
+                                        ; decodes DS0/DS1 with the motor on
 
 
 ; =============================================================================
@@ -416,10 +419,30 @@ fd_sector:
         moveq   #-1,d0
         bra.s   .x
 
+; look for the add-on for four drives, as the ROM of the card does: it holds
+; TR00 active when no drive is selected (control latch = 0)
+fd_detect:
+        clr.w   fd_plug
+        move.b  #WD_STEPIN,FDC+FDC_CMD
+        bsr     delay_short
+        bsr     fd_wait
+        bmi.s   .x
+        moveq   #2,d0
+        bsr     delay_ms
+        move.b  FDC+FDC_STAT,d0
+        btst    #2,d0                   ; TR00
+        beq.s   .x
+        move.w  #4,fd_plug
+.x      move.b  #WD_FINT,FDC+FDC_CMD
+        bsr     delay_short
+        move.b  FDC+FDC_STAT,d0
+        rts
+
 ; select drive d1 side d3, motor on (with spin up delay if it was off)
 fd_select:
         movem.l d0-d2/a0,-(sp)
         lea     selcodes(pc),a0
+        add.w   fd_plug,a0
         move.b  0(a0,d1.w),d0
         or.b    #FDCTL_MOTOR,d0
         tst.w   d3

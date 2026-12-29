@@ -17,7 +17,7 @@ español) crea en `build/gem/` dos discos nativos de CP/M:
 - **`gemapps.img`**: RCS, FREECELL y HELLO.
 
 Hace falta el BIOS de este repositorio (`make`), porque usa las funciones 42 y 43,
-y un ratón **QIMI**: es el único que se admite.
+y un ratón **QIMI**, **QIMSI** o **serie**.
 
 | Orden | Qué hace |
 |-------|----------|
@@ -25,6 +25,33 @@ y un ratón **QIMI**: es el único que se admite.
 | `B:GEM MINES.APP` | arranca solo esa aplicación; al salir vuelve al CCP |
 
 **File > Quit** vuelve al prompt de CP/M.
+
+### El ratón
+
+`MOUSE.SYS` es el driver del ratón, y al principio es el del QIMI. Para cambiarlo se
+copia otro encima, una sola vez:
+
+```
+A>PIP B:MOUSE.SYS=B:QIMSI.MOU
+```
+
+| Driver | Ratón |
+|--------|-------|
+| `QIMI.MOU` | QIMI y compatibles |
+| `QIMSI.MOU` | QIMSI (PS/2). Hecho a partir de la emulación de sQLux, sin probar en uno real |
+| `SER1MICR.MOU`, `SER2MICR.MOU` | serie Microsoft (2 botones) en SER1 o SER2 |
+| `SER1MSYS.MOU`, `SER2MSYS.MOU` | serie Mouse Systems (3 botones; el central no se usa) en SER1 o SER2 |
+
+Los de serie van a 1200 baudios y solo se han probado en `qlemu`. Mientras corre GEM:
+
+- El puerto del ratón es suyo: ningún programa debe usarlo, ni hay que cambiarle la velocidad o
+  guardar la configuración con `SETUP` desde el terminal (guardaría 1200). Al salir de
+  GEM se cierra y recupera su velocidad. Recuerda que `AUX:` es SER1 y `LST:` SER2.
+- Con un **8049** solo hay una velocidad: el ratón se para si un programa abre el otro
+  puerto, hasta que termina, y todo lo que se envíe (la impresora) sale a 1200 baudios. Con un
+  **Hermes** cada puerto va a la suya.
+- El cable tiene que alimentar el ratón con las líneas del puerto. El QL da muy poca
+  corriente (10 mA según el manual de SERMouse, que trae el cableado).
 
 ### El terminal
 
@@ -55,8 +82,9 @@ consola (80×25, los mismos códigos de control, colores de realce y vídeo inve
 
 | Fichero en el disco | Fuente | Qué es |
 |---------------------|--------|--------|
-| `GEM.68K` | `src/cpm/loader.s` | carga los dos siguientes al final de la TPA (BDOS 59), baja su límite (BDOS 63) y salta al AES |
+| `GEM.68K` | `src/cpm/loader.s` | carga los tres siguientes al final de la TPA (BDOS 59), baja su límite (BDOS 63) y salta al AES |
 | `DDQL.SYS` | `src/cpm/ddql.s`, `src/vdi/` | driver GSX cargable: el VDI |
+| `MOUSE.SYS` | `src/mouse/` | driver del ratón |
 | `GEM.SYS` | `src/dri/gem.s`, `src/cpm/aescpm.s` | el AES |
 | `DESKTOP.APP` | `src/dri/desktop.s`, `src/cpm/appcpm.s` | el Desktop |
 | `TERM.APP` | `src/apps/term.c`, `term_rt.s` | el terminal |
@@ -71,10 +99,15 @@ consola (80×25, los mismos códigos de control, colores de realce y vídeo inve
   cargan de una en una al principio de la TPA.
 - **Los errores de disco** del BDOS (Abort, Retry...) se convierten en los avisos
   del AES.
-- **El BIOS** (`src/gem.s` del repositorio) añade dos funciones. La 42 da la
-  dirección de un bloque de ganchos: driver GSX, ratón, consola y arranque en
-  caliente. La 43 da el teclado con códigos de tecla, el contador de 50 Hz y el timbre. Con los
+- **El BIOS** (`src/gem.s` del repositorio) añade dos funciones. La 42 da el teclado con
+  códigos de tecla, el contador de 50 Hz y el timbre. La 43 da la dirección de un bloque de
+  ganchos: driver GSX, interrupciones, consola y arranque en caliente. Con los
   ganchos a cero, el BIOS se comporta como siempre.
+- **El ratón** no está en el BIOS, que solo pasa la interrupción externa y la de 50 Hz.
+  Para otro ratón basta un fichero en `src/mouse/` con `m_init` y `m_tick` (ver
+  `mouse.inc`) y su nombre en `MICE` de `tools/build.py`. El QIMI no puede dejar de pedir
+  interrupciones después del primer uso: por eso su driver deja en el BIOS (`gh_ack`) la
+  dirección que hay que leer para atenderlas, y se puede salir de GEM y volver a entrar.
 - **TERM.APP** se carga al final de la TPA y pone sus rutinas en los ganchos de la
   consola. El CCP y los programas corren debajo sin modificar.
 

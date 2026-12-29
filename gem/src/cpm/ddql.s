@@ -10,8 +10,8 @@
 ;
 ; GEM.68K loads it at the top of the TPA and calls its first address (in
 ; supervisor mode): it registers itself in the hook block of the BIOS, for the
-; GSX calls and for the interrupts of the QIMI mouse. Who takes it away clears
-; the hook block.
+; GSX calls, the mouse (its driver is MOUSE.SYS, gem/src/mouse) and the frame
+; interrupt. Who takes it away clears the hook block.
 ; =============================================================================
 
         ifnd    BASE
@@ -57,8 +57,6 @@ __start:
         move.l  #vdi_buttons,GH_BUT(a0)
         move.l  #vdi_tick,GH_TICK(a0)
         move.l  #vdi_mouse_move,GH_MOVE(a0)
-        moveq   #GK_QIMI,d1
-        bsr     key_fn
         movem.l (sp)+,d1-d2/a0-a1
         rts
 

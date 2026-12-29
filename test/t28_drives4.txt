@@ -1,0 +1,25 @@
+# Trump Card with the 74LS138 add-on: the ROM and the BIOS find it, and every
+# letter is its own drive
+tcrom TCROM
+addon
+disk 0 test/boot.img
+disk 1 test/drv2.img
+disk 2 test/drv3.img
+disk 3 test/drv4.img
+reset
+run 5000
+key 57 0
+wait A> 40000
+type DIR A:PIP.*\n
+wait A: PIP 8000
+type DIR B:\n
+wait B: TWO 8000
+type DIR C:\n
+wait C: THREE 8000
+type DIR D:\n
+wait D: FOUR 8000
+type PIP D:COPY.TXT=B:TWO.TXT\n
+run 15000
+type DIR D:\n
+wait COPY     TXT 8000
+save 3 test/out_drv4.img
