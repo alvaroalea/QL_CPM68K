@@ -37,8 +37,27 @@ gsx_trap2:
         rts
 
 gsx_entry:
+        tst.l   gh_gsx                  ; a loaded driver?
+        bne.s   .drv
         bsr     gsx_vdi
         rte
+.drv    tst.w   gh_lock
+        bne.s   .no
+        move.l  a0,-(sp)
+        move.l  gh_gsx,a0
+        jsr     (a0)
+        move.l  (sp)+,a0
+        rte
+.no     move.w  #$2000,sr               ; a window system has the screen: the
+        lea     gsx_nomsg(pc),a0        ; program ends
+        move.l  a0,d1
+        moveq   #9,d0
+        trap    #2
+        moveq   #0,d0
+        trap    #2
+gsx_nomsg:
+        dc.b    13,10,"This program draws with GSX: run it without GEM.",13,10,"$"
+        even
 
 ; VDI call as a subroutine: d1 = parameter block (GEMDOS: _GSX_ENT)
 gsx_vdi:

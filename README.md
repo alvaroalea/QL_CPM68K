@@ -268,6 +268,13 @@ Llamada (la misma convención que heredó el VDI de GEM):
 `GSXDEMO.68K`, en el disco de arranque, dibuja todo lo anterior y termina en
 el locator: ENTER marca un punto, ESC sale.
 
+### Entorno de ventanas: GEM
+
+`make gem` crea `build/gem/gem.img`, un disco nativo de CP/M para B: con
+**GEM** (AES, Desktop, bloc de notas, juegos...). Se arranca con `B:GEM` y necesita un ratón QIMI. **Options
+\> CP/M Terminal** abre una ventana con el prompt de CP/M. Detalles en
+[`gem/README.md`](gem/README.md).
+
 ### Mapa de memoria con CP/M en marcha
 
 | Dirección       | Uso |
@@ -385,6 +392,7 @@ de dirección activos), no un emulador general. Emula:
   `QDOSDIR`, `QDOSREAD` y `QDOSWRIT`, comparando los ficheros byte a byte.
 - `KERMIT` en los dos sentidos contra `test/kermit_peer.py`: línea limpia, con uno
   de cada siete paquetes dañado o perdido, 7 bits con paridad, cliente y servidor.
+- GEM: Desktop, terminal, `EXIT`, salida al CCP y guardar un texto con NOTEPAD (si está `qcc`).
 - Tamaños de memoria, con el arranque completo (Minerva + ROM de la Trump
   Card): CP/M con 256K (vuelta a BASIC), 320K, 1008K (ROM encima) y 4MB. La orden
   `ramtop K` del emulador fija la RAM (bus de 20 bits hasta 1MB, de 24
@@ -462,5 +470,6 @@ tiene licencia **GNU GPL v3** (ver [`LICENSE`](LICENSE)). Lo ajeno conserva la s
 | CP/M-68K, compilador C, CBASIC (`dri/`, `disks/01`, `02`, `04`) | de Digital Research; permiso de DRDOS, Inc. de julio de 2022 para usar, distribuir y modificar: [`LICENSE.cpm`](LICENSE.cpm) |
 | `src/run80.s`, `tools/ehbasic.py` y tablas de `tools/mksoft.py`, de [cpm68kmac](https://github.com/ivanizag/cpm68kmac) | MIT: [`LICENSE.cpm68kmac`](LICENSE.cpm68kmac) |
 | Editor TE: original (`third_party/te`), adaptación (`src/te`, `tools/te.py`) y `disks/05` | GPL 2 o posterior: [`copying.txt`](third_party/te/copying.txt) |
+| GEM (`gem/`): AES, Desktop, RCS y ejemplos de Digital Research | GPL 2: [`gem/LICENSE.gemport`](gem/LICENSE.gemport); el código nuevo, GPL 2 o posterior. Ver [`gem/README.md`](gem/README.md) |
 | Musashi (`emu/musashi`) | MIT, ver `emu/musashi/readme.txt` |
 | Juegos (`src/games`), MicroEMACS (`src/microemacs`), `extras/` | ver [`disks/README.md`](disks/README.md) y [`extras/README.md`](extras/README.md) |

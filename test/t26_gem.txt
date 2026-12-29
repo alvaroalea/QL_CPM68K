@@ -1,0 +1,43 @@
+# GEM from B: Desktop, the CP/M terminal of its menu, EXIT and Quit
+disk 0 test/boot.img
+disk 1 test/gem.img
+start 0xF0000
+wait A> 8000
+type B:GEM\n
+run 40000
+# the menu bar and the bar of the drive icons
+expectcol 300 4 3
+expectcol 40 97 3
+# Options > CP/M Terminal
+mouse -112 122
+run 2500
+mouse 20 -62
+run 1000
+button L 1
+run 200
+button L 0
+run 20000
+# paper of the terminal
+expectcol 300 200 3
+type A:PIP B:COPY.TXT=B:ASSIGN.SYS\n
+run 15000
+# a GSX program is refused and the prompt comes back
+type A:GSXDEMO\n
+run 8000
+type EXIT\n
+run 25000
+expectcol 300 4 3
+# File > Quit
+mouse -99 62
+run 2000
+mouse 0 -102
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+wait > 5000
+type DIR B:COPY.*\n
+run 3000
+expect COPY     TXT
+save 1 test/out_gem.img

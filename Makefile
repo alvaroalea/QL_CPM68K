@@ -5,6 +5,8 @@
 #   make disks  utility disks (disks/) into build/disks
 #   make te     compile the editor TE (third_party/te) into disks/05-te-editor
 #   make soft   more utility disks, with downloaded software (tools/mksoft.py)
+#   make gem    GEM (gem/) and its CP/M disk for B:, build/gem/gem.img
+#                (GEMLANG=es: the games and the notepad in Spanish)
 #   make test   run the emulator test suite (test/run_tests.sh)
 QLROM ?= $(HOME)/kicad/QL_Ordago/ref/Minerva_1.98a1.bin
 
@@ -14,7 +16,7 @@ QLCC  = QLROM=$(QLROM) python3 tools/qlcc.py -o build/bin
 all: $(PROGS)
 	python3 tools/mkdist.py build/cpm68k_boot.img
 
-.PHONY: all system disks te soft test clean
+.PHONY: all system disks te soft gem test clean
 .NOTPARALLEL:
 # the BIOS and the loader, and what is needed to compile the C programs: the
 # emulator and a boot disk without them
@@ -38,6 +40,10 @@ te: all
 # needs the network the first time; the images are for your own use
 soft: all
 	QLROM=$(QLROM) python3 tools/mksoft.py
+
+GEMLANG ?= en
+gem: all
+	python3 gem/tools/build.py --lang $(GEMLANG)
 
 test: all
 	QLROM=$(QLROM) sh test/run_tests.sh

@@ -79,6 +79,11 @@ set_colours:
 
 ; ---- BIOS 2: console status
 f_const:
+        move.l  gh_const,d0
+        beq.s   f_const1
+        move.l  d0,a0
+        jmp     (a0)
+f_const1:
         moveq   #0,d0
         move.w  kb_head,d1
         cmp.w   kb_tail,d1
@@ -89,6 +94,11 @@ f_const:
 
 ; ---- BIOS 3: console input (waits; dirty disk buffers are written while idle)
 f_conin:
+        move.l  gh_conin,d0
+        beq.s   f_conin1
+        move.l  d0,a0
+        jmp     (a0)
+f_conin1:
         bsr     flush_idle
         beq.s   .nofl
         lea     msg_werr(pc),a0
@@ -106,6 +116,11 @@ f_conin:
 
 ; ---- BIOS 4: console output, d1.b = character
 f_conout:
+        move.l  gh_conout,d0
+        beq.s   f_conout1
+        move.l  d0,a0
+        jmp     (a0)
+f_conout1:
         move.b  d1,d0
 ; conout with character in d0 (used by the BIOS itself too)
 conout:
@@ -619,9 +634,19 @@ ins_line:
 ; ---- BIOS output helpers
 puts:   move.b  (a0)+,d0
         beq.s   .x
-        bsr     conout
+        bsr.s   putc
         bra.s   puts
 .x      rts
+
+; message character d0: to the console, or to who has replaced it
+putc:   tst.l   gh_conout
+        beq     conout
+        movem.l d0-d2/a0-a2,-(sp)
+        move.b  d0,d1
+        move.l  gh_conout,a0
+        jsr     (a0)
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
 
 putdec: movem.l d0-d2,-(sp)             ; d0.l unsigned < 655360
         moveq   #0,d2

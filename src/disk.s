@@ -351,6 +351,9 @@ f_format:
         bsr     drop_all_buffers        ; the cache becomes the track image
         moveq   #0,d6                   ; track side 0..159
 .ts     bsr     fmt_track
+        move.l  d0,-(sp)
+        bsr     drop_all_buffers        ; (the image covers the header of one)
+        move.l  (sp)+,d0
         bne     fmt_err
         addq.w  #1,d6
         cmp.w   #CPM_TRACKS,d6

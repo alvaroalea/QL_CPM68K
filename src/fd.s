@@ -319,7 +319,7 @@ tb_final:
         bsr     puts
         moveq   #'A',d0
         add.b   TB_DRV(a3),d0
-        bsr     conout
+        bsr     putc
         lea     msg_lost2(pc),a0
         bsr     puts
         clr.w   TB_DIRTY(a3)
@@ -505,6 +505,8 @@ drop_all_buffers:
         lea     trkbuf,a3
         moveq   #NTRKBUF-1,d0
 .llx      move.b  #$FF,TB_DRV(a3)
+        clr.b   TB_FAIL(a3)
+        clr.w   TB_DIRTY(a3)
         lea     TB_SIZE(a3),a3
         dbra    d0,.llx
         rts

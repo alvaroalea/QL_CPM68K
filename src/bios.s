@@ -42,7 +42,7 @@
 NDRIVES         equ     4
 NQLDRV          equ     2               ; drives that can hold a QL disk (A,B)
 NTRKBUF         equ     4               ; track buffers (9 sectors each)
-NFUNC           equ     42
+NFUNC           equ     44
 SER_RXSZ        equ     256             ; serial receive ring (power of 2 <= 256)
 
 ; drive types
@@ -239,6 +239,8 @@ ftab:   dc.w    f_nop-ftab              ; 0  init (only called directly)
         dc.w    f_rawio-ftab            ; 39 QL: read / write disk sectors
         dc.w    f_cfgadr-ftab           ; 40 QL: address of the configuration
         dc.w    f_cfgset-ftab           ; 41 QL: the configuration has changed
+        dc.w    f_gemhook-ftab          ; 42 QL: hooks of a window system (gem.s)
+        dc.w    f_gemkey-ftab           ; 43 QL: keys, ticks, mouse for it
 
 f_nop:  moveq   #0,d0
         rts
@@ -248,6 +250,11 @@ f_wboot:
         clr.w   ser_drop
         move.w  #$2000,sr
         bsr     ser_closeall
+        move.l  gh_wboot,d0             ; a window system takes it?
+        beq.s   .ccp
+        move.l  d0,a0
+        jmp     (a0)
+.ccp    clr.l   gh_catch
         jmp     _ccp                    ; resets the stack itself
 
 f_getseg:
@@ -278,6 +285,8 @@ f_cfgset:
         bsr     ser_newcfg
         tst.w   (sp)+
         beq.s   .x
+        tst.l   gh_gsx                  ; (a window system has the screen)
+        bne.s   .x
         bsr     cursor_off
         bsr     cls
 .x      moveq   #0,d0
@@ -323,13 +332,18 @@ f_setexc:
 ; Level 2 interrupt (ZX8302): 50 Hz frame -> keyboard poll, disk motor timer
 ; =============================================================================
 int_level2:
-        movem.l d0-d7/a0-a2,-(sp)
+        movem.l d0-d7/a0-a6,-(sp)
         move.b  PC_INTR,d0
         and.b   #$1F,d0
         move.b  d0,PC_INTR              ; acknowledge (masks stay 0)
         btst    #4,d0
         beq.s   .noext
-        tst.b   fd_busy
+        tst.l   gh_move                 ; QIMI mouse in use
+        beq.s   .nomou
+        move.w  d0,-(sp)
+        bsr     qimi_int
+        move.w  (sp)+,d0
+.nomou  tst.b   fd_busy
         bne.s   .noext
         move.b  FDC+FDC_STAT,d1         ; just in case the TC raises EXTINT
 .noext  btst    #3,d0
@@ -344,9 +358,10 @@ int_level2:
         move.b  #0,FDCCTL               ; motor off, deselect
         move.b  #$FF,fd_lastctl
 .nomot  btst    #0,ticks+3
-        bne.s   .out
+        bne.s   .nokbd
         bsr     kbd_poll
-.out    movem.l (sp)+,d0-d7/a0-a2
+.nokbd  bsr     gem_frame
+.out    movem.l (sp)+,d0-d7/a0-a6
         rte
 
         include "con.s"
@@ -356,6 +371,7 @@ int_level2:
         include "disk.s"
         include "qlfs.s"
         include "gsx.s"
+        include "gem.s"
 
 ; =============================================================================
 ; messages

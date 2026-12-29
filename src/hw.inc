@@ -25,6 +25,7 @@ SCREEN          equ     $20000          ; screen 0, 512x256 mode 4, 128 bytes/li
 ; ---- IPC (8049) commands ----
 IPC_STAT        equ     1
 IPC_RDKB        equ     8
+IPC_KROW        equ     9               ; KEYROW: row (4 bits) -> 8 bits
 IPC_INSO        equ     10              ; initiate sound
 
 ; ---- Trump Card floppy controller ----
@@ -53,3 +54,8 @@ WD_E            equ     $04             ; 30 ms head settle on type II/III
 ; flip-flop that overlays 1 KB of RAM on $000-$3FF. NEVER write to $3FE/$3FF
 ; once CP/M runs: exception vector 255 is not usable.
 OSCARD_TOGGLE   equ     $3FE
+
+; QIMI mouse interface
+QIMI_BUT        equ     $1BF9C          ; bit 5 left, bit 4 right (0 = pressed)
+QIMI_MOVE       equ     $1BFBC          ; bit 2 x moved, bit 5 y moved
+QIMI_ACK        equ     $1BFBE          ; read: allow the next interrupt

@@ -101,3 +101,17 @@ iobyte          rs.w    1
 sav_x           rs.w    1               ; ESC j / ESC k
 sav_y           rs.w    1
                 rs.w    1
+; hooks of a window system (gem.s; the order is known outside)
+gh_gsx          rs.l    1
+gh_move         rs.l    1
+gh_but          rs.l    1
+gh_tick         rs.l    1
+gh_conin        rs.l    1
+gh_const        rs.l    1
+gh_conout       rs.l    1
+gh_wboot        rs.l    1
+gh_catch        rs.l    1
+gh_exit         rs.l    1
+gh_lock         rs.w    1
+gk_shift        rs.w    1               ; SHIFT CTRL ALT, and when they were read
+gk_when         rs.l    1

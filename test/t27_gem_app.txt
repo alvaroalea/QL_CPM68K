@@ -1,0 +1,38 @@
+# one application (B:GEM NAME): NOTEPAD writes, saves (^S) and ends (^Q); then
+# QLFMT formats a disk without the false write error of the BIOS
+disk 0 test/boot.img
+disk 1 test/gem.img
+disk 2 test/blank.img
+start 0xF0000
+wait A> 8000
+type B:GEM NOTEPAD.APP B:README.TXT\n
+run 40000
+expectcol 300 4 3
+type HELLO \n
+run 3000
+mouse -190 122
+run 2500
+mouse 0 -31
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+mouse 0 31
+run 2500
+mouse 0 -61
+run 1000
+button L 1
+run 200
+button L 0
+run 12000
+wait A> 5000
+type TYPE B:README.TXT\n
+run 3000
+expect HELLO
+type QLFMT C:\n
+wait (Y/N) 8000
+type Y
+wait done. 120000
+run 5000
+expectnot WRITE ERROR

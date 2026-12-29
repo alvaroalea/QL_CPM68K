@@ -262,6 +262,12 @@ Call (the same convention inherited by GEM's VDI):
 `GSXDEMO.68K`, on the boot disk, draws all of the above and ends in the
 locator: ENTER marks a point, ESC exits.
 
+### Windows: GEM
+
+`make gem` makes `build/gem/gem.img`, a native CP/M disk for B: with **GEM** (AES,
+Desktop, notepad, games...). `B:GEM` starts it and it needs a QIMI mouse. **Options \> CP/M Terminal** opens a
+window with the CP/M prompt. Details in [`gem/README.en.md`](gem/README.en.md).
+
 ### Memory map with CP/M running
 
 | Address         | Use |
@@ -377,6 +383,7 @@ errors enabled), not a general emulator. It emulates:
   `QDOSDIR`, `QDOSREAD` and `QDOSWRIT`, comparing files byte by byte.
 - `KERMIT` both ways against `test/kermit_peer.py`: clean line, one packet in
   seven damaged or lost, 7 bits with parity, client and server.
+- GEM: Desktop, terminal, `EXIT`, back to the CCP and saving a text with NOTEPAD (if `qcc` is there).
 - Memory sizes, with the full boot (Minerva + Trump Card ROM): CP/M with 256K
   (back to BASIC), 320K, 1008K (ROM on top) and 4MB. The emulator's `ramtop K`
   command sets the RAM (20-bit bus up to 1MB, 24-bit above).
@@ -450,5 +457,6 @@ LZSS, build tools, the `qlemu` emulator, tests and documentation) is under the
 | CP/M-68K, C compiler, CBASIC (`dri/`, `disks/01`, `02`, `04`) | Digital Research's; permission of DRDOS, Inc. of July 2022 to use, distribute and modify: [`LICENSE.cpm`](LICENSE.cpm) |
 | `src/run80.s`, `tools/ehbasic.py` and tables of `tools/mksoft.py`, from [cpm68kmac](https://github.com/ivanizag/cpm68kmac) | MIT: [`LICENSE.cpm68kmac`](LICENSE.cpm68kmac) |
 | Editor TE: original (`third_party/te`), adaptation (`src/te`, `tools/te.py`) and `disks/05` | GPL 2 or later: [`copying.txt`](third_party/te/copying.txt) |
+| GEM (`gem/`): AES, Desktop, RCS and examples by Digital Research | GPL 2: [`gem/LICENSE.gemport`](gem/LICENSE.gemport); the new code, GPL 2 or later. See [`gem/README.en.md`](gem/README.en.md) |
 | Musashi (`emu/musashi`) | MIT, see `emu/musashi/readme.txt` |
 | Games (`src/games`), MicroEMACS (`src/microemacs`), `extras/` | see [`disks/README.en.md`](disks/README.en.md) and [`extras/README.md`](extras/README.md) |
