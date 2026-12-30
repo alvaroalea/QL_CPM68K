@@ -681,10 +681,23 @@ puthex6:
         rts
 hexd:   dc.b    "0123456789ABCDEF"
 
-; ---- short delay (a few us), used after WD1770 command writes
+; ---- short delay, used after WD1770 command writes: its status is not valid
+; before some tens of us. 4 edges of the 65536 Hz bit are 46 to 61 us with any
+; CPU; the limit of reads is for emulators without that bit. Only d0 is lost
 delay_short:
-        move.w  #20,d0
-.d      dbra    d0,.d
+        movem.l d1-d4/a0,-(sp)
+        lea     PC_INTR,a0
+        moveq   #$20,d3
+        moveq   #4-1,d4
+        move.b  (a0),d2                 ; bit 5 = the value before the edge
+.edge   moveq   #64-1,d0
+.d      move.b  (a0),d1
+        eor.b   d2,d1
+        and.b   d3,d1
+        dbne    d0,.d
+        eor.b   d1,d2                   ; (unchanged if the limit was reached)
+        dbra    d4,.edge
+        movem.l (sp)+,d1-d4/a0
         rts
 
 ; ---- delay d0.w milliseconds using the ZX8302 65536 Hz bit (PC_INTR bit 5)

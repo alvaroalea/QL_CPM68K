@@ -56,10 +56,13 @@ ipc_recv:
         bne     .llx
         rts
 
+; No time limit, as in QDOS: the IPC takes the bit when it can, in its own time,
+; and to go on without it leaves the two sides on different bits of the protocol
+; for good (random keys). A count of loops is not a time: with a fast CPU, or if
+; its speed is changed while CP/M runs, it ends before the IPC answers.
 ipc_wait:
-        move.w  #2000,d0                ; never hang if the IPC is dead
-.wwx      btst    #6,(a0)
-        dbeq    d0,.wwx
+        btst    #6,(a0)
+        bne.s   ipc_wait
         rts
 
 ; ---- called every second frame from int_level2 (interrupts are off)
