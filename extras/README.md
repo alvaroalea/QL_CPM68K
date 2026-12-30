@@ -1,7 +1,8 @@
 # Extras (no incluidos en los discos)
 
 - [`cad/`](cad/README.md) – CAD.68K, dibujo 2D al estilo de AutoCAD 10, con GSX y el ratón de
-  GEM. Funciona; `make cad` hace su disco, `build/cad/cad.img`.
+  GEM. Funciona; `make cad` hace su disco, `build/cad/cad.img`. Los cambios se hacen en
+  [QL_ACad](https://github.com/alvaroalea/QL_ACad), y `make` los trae aquí.
 
 Programas que se descargaron pero **no funcionan todavía** en este sistema.
 

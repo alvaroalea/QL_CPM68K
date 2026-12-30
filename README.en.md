@@ -290,6 +290,12 @@ has the commands of AutoCAD 10. It reads DXF and Release 10 DWG, saves DXF
 and plots in HPGL.
 Details in [`extras/cad/README.md`](extras/cad/README.md) (in Spanish).
 
+It is developed in its own project, [QL_ACad](https://github.com/alvaroalea/QL_ACad);
+`extras/cad` is a copy (`git subtree`). `make` brings what is new and, if there is
+something, makes a merge commit; without network, or with uncommitted changes, it warns
+and goes on with what is here. `make CADPULL=0` does not do it, and `make cad-pull` does
+only that.
+
 ### Memory map with CP/M running
 
 | Address         | Use |

@@ -298,6 +298,11 @@ el locator: ENTER marca un punto, ESC sale.
 imprime en plotter HPGL.
 Detalles en [`extras/cad/README.md`](extras/cad/README.md).
 
+Se desarrolla en su propio proyecto, [QL_ACad](https://github.com/alvaroalea/QL_ACad);
+`extras/cad` es una copia (`git subtree`). `make` trae lo nuevo y, si lo hay, crea un
+commit de merge; sin red, o con cambios sin commit, avisa y sigue con lo que hay.
+`make CADPULL=0` no lo hace, y `make cad-pull` solo hace eso.
+
 ### Mapa de memoria con CP/M en marcha
 
 | Dirección       | Uso |

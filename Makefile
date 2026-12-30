@@ -8,16 +8,23 @@
 #   make gem    GEM (gem/) and its CP/M disk for B:, build/gem/gem.img
 #                (GEMLANG=es: the games and the notepad in Spanish)
 #   make cad    CAD.68K (extras/cad), and its CP/M disk for B:, build/cad/cad.img
+#   make cad-pull  bring to extras/cad what is new in QL_ACad, its own project. Every make
+#                does it, except make disks and clean; CADPULL=0: do not
 #   make test   run the emulator test suite (test/run_tests.sh)
 QLROM ?= $(HOME)/kicad/QL_Ordago/ref/Minerva_1.98a1.bin
 
 PROGS = $(patsubst %,build/bin/%.68K,SETUP QDOSDIR QDOSREAD QDOSWRIT KERMIT)
 QLCC  = QLROM=$(QLROM) python3 tools/qlcc.py -o build/bin
 
-all: $(PROGS)
+# extras/cad is a git subtree of this repository
+CADURL    ?= https://github.com/alvaroalea/QL_ACad.git
+CADBRANCH ?= main
+CADPULL   ?= 1
+
+all: $(if $(filter 0,$(CADPULL)),,cad-pull) $(PROGS)
 	python3 tools/mkdist.py build/cpm68k_boot.img
 
-.PHONY: all system disks te soft gem cad test clean
+.PHONY: all system disks te soft gem cad cad-pull test clean
 .NOTPARALLEL:
 # the BIOS and the loader, and what is needed to compile the C programs: the
 # emulator and a boot disk without them
@@ -45,6 +52,9 @@ soft: all
 GEMLANG ?= en
 gem: all
 	python3 gem/tools/build.py --lang $(GEMLANG)
+
+cad-pull:
+	sh tools/cad_pull.sh $(CADURL) $(CADBRANCH)
 
 cad: all
 	python3 extras/cad/tools/build.py
