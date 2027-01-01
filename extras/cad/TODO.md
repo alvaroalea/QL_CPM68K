@@ -1,5 +1,7 @@
 # CAD: pendiente
 
+`gem/`, `src/gem.s` y `build/sqlux-fix` son de [QL_CPM68K](https://github.com/alvaroalea/QL_CPM68K).
+
 ## 1. Dibujar todo con GSX
 
 Hecho: el CAD solo dibuja con GSX y no tiene ninguna dirección de la pantalla. Al arrancar
@@ -70,6 +72,7 @@ mismo `CAD.68K` valdría para el QL y para otros.
   y sustituir SHIFT, el reloj de 50 Hz (`k_ticks`), la espera (`k_idle`) y el pitido (carácter 7).
 - [ ] Sin la 43: sin ratón, mover la cruz con el teclado. Un error de disco cierra el programa:
   avisar, o buscar cómo recuperarse.
+- [x] Lo que depende del sistema, en ficheros aparte: `src/cpm.c` y `src/cpm.s`.
 - [ ] `con_reset` (al salir) y `lst_ok`: comprobar qué es propio nuestro y sustituirlo.
 - [ ] Probarlo aquí con un BIOS del QL sin la 42 ni la 43. No equivale a otro ordenador.
 - [ ] Probar otra resolución y otro número de colores (hoy, 4 fijos).
@@ -96,10 +99,24 @@ mismo `CAD.68K` valdría para el QL y para otros.
 
 ## 3. Lo que falta respecto a AutoCAD 10
 
-- [ ] `WBLOCK`, e insertar otro fichero como bloque.
+- [x] `WBLOCK`, `BASE`, e insertar otro fichero (DXF) como bloque.
+- [ ] Insertar un DWG sin tener que grabarlo antes como DXF; leer su punto base.
+- [ ] Abrir los DXF con AutoCAD, LibreCAD o similar. La biblioteca `ezdxf` de Python los lee todos sin errores, y sus
+  medidas de las cotas coinciden.
 - [ ] `PRPLOT` (impresora matricial).
-- [ ] `PURGE`, `RENAME`, `TIME`, `SKETCH`, `SHAPE`, atributos (`ATTDEF`), Spline en `PEDIT`, AutoLISP.
-- [ ] Cotas que se actualicen al estirar la pieza (hoy son como con DIMASO en OFF).
+- [x] Atributos: `ATTDEF`, `ATTEDIT`, `ATTDISP`, `ATTEXT`, también en los DXF que se abren y se graban.
+- [ ] Atributos: `ATTDEF` de un DWG (se cuentan y se saltan), `ATTEXT` de los bloques de dentro y en DXF.
+- [x] Límites según la memoria libre (`v_init`); la lista de pantalla crece y devuelve la memoria al dibujo.
+- [x] Tramas de AutoCAD (`src/hatch.c`, `ACAD.PAT`), con huecos. De GSX solo queda `SOLID`.
+- [x] `WAIT` arriba a la derecha mientras se redibuja (`v_busy`, `v_tick`).
+- [ ] Memoria con 640K en QDOS: `QL.DXF` usa 88K, y la lista de pantalla casi todo lo demás, unos 30K.
+- [ ] Con 16 MB justos el sQLux no llega a arrancar el disco (con 15 sí): sin probar con más de 15 MB.
+- [x] Cotas asociativas (`DIMENSION`), `BASELINE`, `CONTINUE`, `HOMETEXT`, `NEWTEXT`, `UPDATE` y las variables
+  `DIM...` de la versión 10, también en los DXF que se abren y se graban.
+- [ ] Cotas: `TRIM` y `EXTEND` de una cota lineal; `DIMSHO` (verla mientras se estira). De versiones posteriores:
+  `ORDINATE` (una ajena se conserva, sin rehacerla), `TEDIT`, `OBLIQUE`, estilos.
+- [ ] `PURGE`, `RENAME`, `TIME`, `SKETCH`, `SHAPE`, Spline en `PEDIT`, AutoLISP.
+- [ ] `SELECT`, `MULTIPLE`, `ISOPLANE`. En 3D: `3DFACE`, `ELEV`, `HIDE`, `UCS`.
 - [ ] Tramas con los patrones de AutoCAD (hoy son las de GSX).
 - [ ] Grabar DWG (hoy solo los lee).
 
@@ -107,7 +124,7 @@ mismo `CAD.68K` valdría para el QL y para otros.
 
 - [ ] En un QL real.
 - [ ] `PLOT` con un plotter real.
-- [ ] Entidades 2D de un DWG grabado por AutoCAD: solo se han probado con uno fabricado aquí.
+- [ ] Entidades 2D y cotas de un DWG grabado por AutoCAD: solo se han probado con uno fabricado aquí.
 - [ ] El aviso de poca memoria al arrancar: no se ha visto salir. Con `RAMTOP` 640, CP/M avisa antes.
 
 ## 5. Cuelgue al mover el ratón en sQLux
@@ -118,3 +135,36 @@ se queda parada dentro del manejador.
 - [ ] Aplicar en sQLux `build/sqlux-fix/stop-mouse.patch`. `build/` no está en git: guardar el
   parche y `stoptest.s` en otro sitio.
 - [ ] Probar la parte del ratón THOR del parche, que solo se ha compilado.
+
+## 6. Quitar `qlemu` de las pruebas
+
+De momento se sigue con `qlemu`. Aquí solo lo usa `test/test_cad.py`; en QL_CPM68K hace falta también
+para compilar (`tools/qlcc.py` y `tools/mksoft.py` ejecutan en él el compilador Alcyon C), así que
+allí se queda.
+
+Comprobado: con la configuración de `test/sqlux.ini`, sQLux arranca CP/M y `PLATE` da el mismo DXF.
+
+- [ ] Pasar `session()` de `test_cad.py` a `tools/sqlux-run.py` de sQLux. El MCP (`.mcp.json`) es para
+  probar a mano: `make test` no lo puede llamar.
+- [ ] Esperar a que salga cada texto en la pantalla y no un tiempo fijo: así `PLATE` sola tarda 76 s,
+  y las 10 pruebas en `qlemu`, 42.
+- [ ] Pasar las otras nueve pruebas en sQLux.
+- [ ] `PLOT LST:`: sQLux no emula la transmisión serie por hardware. Añadirla, o dejar esa prueba
+  solo para cuando esté `qlemu`.
+- [ ] sQLux con `SPEED = 0`: el diálogo con el IPC se desincroniza y el teclado da basura. Con 16 va bien.
+
+## 7. Versión para QDOS
+
+Hecho: `make qdos`. Las pruebas dan los mismos ficheros que en CP/M, con Minerva y con JS.
+
+- [ ] Probar en un QL real.
+- [ ] Ratones: QIMSI y QIMI probados en sQLux. Thor e ICE solo se han compilado.
+- [ ] `PLOT` por SER2: sin probar (a fichero sí).
+- [ ] Teclado no inglés: las letras acentuadas se ignoran.
+- [x] Grabar con y sin Toolkit II, en JS y Minerva (`test_qdos.py --rom --tk2`). La copia que sustituye a
+  `FS.RENAME` se ha probado forzándola.
+- [x] Parámetros de `EXEC_W` y `EW`: vacíos, raros, largos o con canales no cuelgan.
+- [ ] Grabar en un microdrive de verdad.
+- [ ] Mientras se dibuja, lo que otro trabajo escriba en la pantalla se mezcla con el dibujo.
+- [ ] Que QL_GEM use `GSX_rext` para el ratón.
+- [ ] Con `MOUSE_QIMSI` y otro cartucho en el puerto ROM se leen sus bytes: comprobar que no mueve la cruz.

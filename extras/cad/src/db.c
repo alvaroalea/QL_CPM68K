@@ -9,13 +9,14 @@ ui ulev, umax;
 int modified;                   /* since it was saved */
 static int utouch;              /* this command has changed something */
 
-LAYER layer[MAXLAY];
-BLOCK block[MAXBLK];
-STYLE style[MAXSTY];
-VIEW view[MAXVIEW];
+LAYER *layer;
+BLOCK *block;
+STYLE *style;
+VIEW *view;
 int nlay, nblk, nsty, nview;
 int clay, ccol, clt, csty;      /* current ones, for new entities */
 ENT *inblk;                     /* the block being defined */
+double insbase[3];              /* base point of the drawing, when it is inserted in another */
 
 /* the line types of ACAD.LIN with the ones of GSX that are most like them */
 LTYPE ltype[NLT] = {
@@ -54,7 +55,7 @@ ENT *first()
 void u_new() { utouch = 0; }
 
 /* the first change of a command: what was undone cannot be redone */
-static void u_touch()
+void u_touch()
 {
         ENT *e, *last = 0;
 
@@ -97,6 +98,12 @@ int u_step(int dir)
         return 1;
 }
 
+int room(long n)
+{
+        while (aend + n > atop) if (!v_dlfree()) return 0;
+        return 1;
+}
+
 ENT *e_new(int type, long bytes)
 {
         ENT *e;
@@ -104,7 +111,7 @@ ENT *e_new(int type, long bytes)
         if (!inblk) u_touch();
         e = (ENT *) aend;
         bytes = (bytes + sizeof(ENT) + 3) & ~3L;
-        if (aend + bytes > atop) {
+        if (!room(bytes)) {
                 pr("\n** Out of memory **");
                 return 0;
         }
@@ -206,6 +213,29 @@ int blk_get(char *n)
         return nblk++;
 }
 
+/* is e an INSERT of k, or has it one inside, at any depth? */
+int ent_uses(ENT *e, int k, int lev)
+{
+        ENT *in;
+
+        if (e->type == T_INSERT) return e->a == k || blk_uses(e->a, k, lev + 1);
+        if (e->type == T_DIM) for (in = DIM0(e); in < NEXT(e); in = NEXT(in)) if (ent_uses(in, k, lev)) return 1;
+        return 0;
+}
+
+/* does the block in have k inside, at any depth? */
+int blk_uses(int in, int k, int lev)
+{
+        ENT *e = block[in].e, *end;
+
+        if (!e) return 0;
+        if (lev > 20) return 1;
+        end = NEXT(e);
+        for (e = (ENT *) (D(e) + 3); e < end; e = NEXT(e))
+                if (ent_uses(e, k, lev)) return 1;
+        return 0;
+}
+
 int lt_find(char *n)
 {
         int i;
@@ -229,17 +259,63 @@ int sty_get(char *n)
         return nsty++;
 }
 
+/* ---- when there is little memory: what is dead goes away for good, and with it all that U
+ * could undo. Between two commands. While it lasts, the new place of a record is in born and
+ * died, that will be 0 */
+#define FWD(e) (*(long *) &(e)->born)
+
+ENT *e_fwd(ENT *e) { return (ENT *) FWD(e); }
+
+static int alive(ENT *e) { return e->type == T_BLOCK ? block[e->a].e == e : vis(e); }
+
+int packed;                             /* it has been said */
+
+/* 0 = it was not worth it: less than min bytes */
+int db_pack(long min)
+{
+        ENT *e, *n;
+        long dead = 0, k, *p, *q;
+        char *to = arena;
+        int i, j;
+
+        for (e = (ENT *) arena; (char *) e < aend; e = NEXT(e)) if (!alive(e)) dead += e->size;
+        if (dead < min) return 0;
+        for (e = (ENT *) arena; (char *) e < aend; e = NEXT(e)) {
+                if (!alive(e)) { e->type = T_DEAD; FWD(e) = 0; continue; }
+                FWD(e) = (long) to;
+                to += e->size;
+        }
+        v_remap();
+        for (i = j = 0; i < nprev; i++) if (e_fwd(sel[i])) sel[j++] = e_fwd(sel[i]);
+        nprev = j;
+        for (i = 0; i < nblk; i++) if (block[i].e) block[i].e = e_fwd(block[i].e);
+        for (e = (ENT *) arena; (char *) e < aend; e = n) {
+                n = NEXT(e);
+                q = (long *) FWD(e);
+                if (!q) continue;
+                FWD(e) = 0;
+                k = e->size >> 2;
+                for (p = (long *) e; k--; ) *q++ = *p++;
+        }
+        aend = to;
+        ulev = umax = 0;
+        ooplev = 0;
+        return 1;
+}
+
 /* an empty drawing */
 void db_new()
 {
         aend = arena;
+        v_dlnew();
         ulev = umax = 0;
-        modified = utouch = 0;
+        modified = utouch = packed = 0;
         nlay = nblk = nsty = nview = 0;
         clay = ccol = clt = csty = 0;
         inblk = 0;
         lay_get("0");
         sty_get("STANDARD");
+        dm_reset();
         dlok = 0;
         nsel = nprev = 0;
 }

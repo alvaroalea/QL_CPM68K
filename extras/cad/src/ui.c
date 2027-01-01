@@ -12,7 +12,7 @@ double lastpt[3], winp[4];
 int wasx;                       /* the last window was a crossing one */
 int osmode, aperture = 10, pickbox = 3;
 char ibuf[HCOL + 32];
-ENT *sel[MAXSEL];
+ENT **sel, **pickv;             /* what is selected; what a window finds */
 int nsel, nprev;
 
 
@@ -185,11 +185,12 @@ static char *mpages[] = {
         "OSNAP", "CAD|$ROOT", "", "CENter|CEN ", "ENDpoint|END ", "INSert|INS ", "INTersec|INT ", "MIDpoint|MID ",
         "NEArest|NEA ", "NODe|NOD ", "PERpend|PER ", "QUAdrant|QUA ", "QUICK,|QUI,", "TANgent|TAN ",
         "NONE|NON ", "", "U:|^C^CU ", "REDO:|^C^CREDO ", "REDRAW:|'REDRAW ", 0,
-        "BLOCKS", "CAD|$ROOT", "* * * *|$OSNAP", "BLOCK:|^C^CBLOCK ", "INSERT:|^C^CINSERT ",
-        "MINSERT:|^C^CMINSERT ", "EXPLODE:|^C^CEXPLODE ", 0,
+        "BLOCKS", "CAD|$ROOT", "* * * *|$OSNAP", "ATTDEF:|^C^CATTDEF ", "ATTDISP:|^C^CATTDISP ",
+        "ATTEDIT:|^C^CATTEDIT ", "ATTEXT:|^C^CATTEXT ", "BASE:|^C^CBASE ", "BLOCK:|^C^CBLOCK ", "INSERT:|^C^CINSERT ",
+        "MINSERT:|^C^CMINSERT ", "WBLOCK:|^C^CWBLOCK ", "EXPLODE:|^C^CEXPLODE ", 0,
         "DIM", "CAD|$ROOT", "* * * *|$OSNAP", "DIM:|^C^CDIM ", "DIM1:|^C^CDIM1 ", "", "HORIZ|HOR ", "VERTICAL|VER ",
-        "ALIGNED|ALI ", "ROTATED|ROT ", "RADIUS|RAD ", "DIAMETER|DIA ", "ANGULAR|ANG ", "CENTER|CEN ", "LEADER|LEA ", "",
-        "EXIT|^C^C", 0,
+        "ALIGNED|ALI ", "ROTATED|ROT ", "BASELINE|BAS ", "CONTINUE|CON ", "RADIUS|RAD ", "DIAMETER|DIA ", "ANGULAR|ANG ",
+        "CENTER|CEN ", "LEADER|LEA ", "HOMETEXT|HOM ", "NEWTEXT|NEW ", "UPDATE|UPD ", "STATUS|STA ", "EXIT|^C^C", 0,
         "DISPLAY", "CAD|$ROOT", "* * * *|$OSNAP", "FILL:|^C^CFILL ", "PAN:|'PAN ", "QTEXT:|^C^CQTEXT ", "REDRAW:|'REDRAW ",
         "REGEN:|^C^CREGEN ", "VIEW:|'VIEW ", "VPOINT:|^C^CVPOINT ", "PLAN:|^C^CPLAN ", "ZOOM:|'ZOOM ", "",
         " All|A ", " Extents|E ", " Previous|P ", " Window|W ", "", " ON|ON ", " OFF|OFF ", 0,
@@ -275,19 +276,39 @@ void u_menu(char *page)
 /* ---- keys: the ones of the menu, of a script, typed before */
 static char mac[80], *macp = "";
 static int pend[32], ph, pt_;
-#define SCRMAX 6000
+#define SCRMAX 3000
 static char scbuf[SCRMAX + 2], *scp;
+
+static char scname[FNLEN];              /* "" = the whole file has been read */
+static long scoff;
+
+/* the next piece of the script. The file is open only here: the commands use files */
+static int script_more()
+{
+        char *p = scbuf;
+        long n;
+        int c = 0;
+
+        scp = scbuf;
+        *p = 0;
+        if (!scname[0]) return 0;
+        if (!f_open(scname)) { scname[0] = 0; return 0; }
+        for (n = scoff; n && c >= 0; n--) c = f_getc();
+        while (p < scbuf + SCRMAX) {
+                if ((c = f_getc()) < 0 || c == 26) { scname[0] = 0; break; }
+                scoff++;
+                if (c != 13) *p++ = c;
+        }
+        f_close_r();
+        *p = 0;
+        return p > scbuf || !scname[0];
+}
 
 int script_open(char *name)
 {
-        char *p = scbuf;
-        int c;
-
-        if (!f_open(name)) return 0;
-        while ((c = f_getc()) >= 0 && c != 26 && p < scbuf + SCRMAX) if (c != 13) *p++ = c;
-        f_close_r();
-        *p = 0;
-        scp = scbuf;
+        scpy(scname, name, FNLEN);
+        scoff = 0;
+        if (!script_more()) return 0;
         scripting = 1;
         return 1;
 }
@@ -316,7 +337,7 @@ static int nextkey()
         k = k_get();
         if (scripting) {
                 if (k && ((k & 255) == 3 || (k & 255) == 27)) { scripting = 0; return 3; }
-                if (*scp) { k = *scp++; return k == '\n' ? 13 : k; }
+                if (*scp || (script_more() && *scp)) { k = *scp++; return k == '\n' ? 13 : k; }
                 scripting = 0;
         }
         return k;
@@ -821,6 +842,7 @@ int getang(char *prompt, double *base, double *v)
         return G_PT;
 }
 
+static int sfull;                       /* it has been said that there is no room */
 /* ---- objects */
 static void addsel(ENT *e, int rem, int *found)
 {
@@ -836,7 +858,8 @@ static void addsel(ENT *e, int rem, int *found)
                 return;
         }
         (*found)++;
-        if (e->fl & F_SEL || nsel >= MAXSEL) return;
+        if (e->fl & F_SEL) return;
+        if (nsel >= MAXSEL) { if (!sfull++) pr("\n** Only %d objects can be selected **", MAXSEL); return; }
         e->fl |= F_SEL;
         sel[nsel++] = e;
         v_hilite(e, 1);
@@ -871,7 +894,8 @@ static void boxsel(ENT **t, double *a, double *b, int cross, int rem)
         }
         for (i = 0; i < 4; i++) winp[i] = i < 2 ? dmin(a[i], b[i]) : dmax(a[i - 2], b[i - 2]);
         wasx = cross;
-        n = v_pick((int) p[0], (int) p[1], (int) q[0], (int) q[1], cross ? VM_HIT : VM_WIN, t, 1000);
+        n = v_pick((int) p[0], (int) p[1], (int) q[0], (int) q[1], cross ? VM_HIT : VM_WIN, t, maxpick);
+        if (n == maxpick) pr("\n** Only the first %d are taken: use smaller windows **", n);
         for (i = 0; i < n; i++) addsel(t[i], rem, &f);
         pr("  %d found.", f);
 }
@@ -879,14 +903,14 @@ static void boxsel(ENT **t, double *a, double *b, int cross, int rem)
 /* Select objects: the number of them, in sel; -1 cancel */
 int select_(ENT ***list)
 {
-        static ENT *t[1000];
+        ENT **t = pickv;
         double a[3], b[3];
         int r, rem = 0, k, f, np = nprev, box, first_ = 1;
         long q[2];
         ENT *e;
 
         if (list) *list = sel;
-        nsel = nprev = 0;
+        nsel = nprev = sfull = 0;
         for (;;) {
                 curtype = 2;
                 r = getln(rem ? "\nRemove objects: " : "\nSelect objects: ", 0, (double *) 0, a);
@@ -908,8 +932,7 @@ int select_(ENT ***list)
                                         break;
                                 case 4:         /* (they are still in the first places of sel) */
                                         if (!np || !first_) { pr("\nNo previous selection set."); break; }
-                                        for (k = 0; k < np; k++) t[k < 1000 ? k : 999] = sel[k];
-                                        for (k = 0; k < np && k < 1000; k++) if (vis(t[k])) addsel(t[k], rem, &f);
+                                        for (k = 0; k < np; k++) if (vis(sel[k])) addsel(sel[k], rem, &f);
                                         pr(" %d found.", f);
                                         break;
                                 case 5: rem = 0; break;
@@ -939,7 +962,7 @@ int select_(ENT ***list)
                 v_wpt(a, q);
                 if (q[0] < WX0 || q[0] > WX1 || q[1] < WY0 || q[1] > WY1) k = 0;
                 else k = v_pick((int) q[0] - pickbox, (int) q[1] - pickbox, (int) q[0] + pickbox, (int) q[1] + pickbox,
-                        VM_HIT, t, 1000);
+                        VM_HIT, t, maxpick);
                 if (k) addsel(t[k - 1], rem, &f);
                 pr("  1 selected, %d found.", f);
                 if (nsel) first_ = 0;

@@ -23,7 +23,7 @@ int vbad;                       /* something was too far away */
 int dlok, dlfull;               /* the list is the screen; it did not fit */
 static int dlog;                /* what is drawn goes to it */
 static int *dl;
-static long dln, dlmax;
+static long dln, dlmax, dl0max;
 static int bcol, blt;           /* of the polyline in vbuf */
 static int gcol = -1, glt = -1, gfst = -1, gfcol = -1;   /* what GSX has now */
 
@@ -233,24 +233,17 @@ void s_cross(int x, int y)
         s_xline(x, WY0, x, WY1);
 }
 
-/* patterns: 0 solid, 1-6 the fill ones of GSX, 7-12 the hatches */
-char *hpat[NHPAT] = { "SOLID", "DOTS", "LIGHT", "HALF", "DENSE", "BRICK", "WEAVE",
-        "VERT", "LINE", "ANSI31", "BACK", "NET", "ANSI37" };
-
-static void gfattr(int col, int st)
+/* the areas are always solid */
+static void gfattr(int col)
 {
-        if (st != gfst) {
-                gfst = st;
-                gsx1(23, st == 0 ? 1 : st < 7 ? 2 : 3);
-                if (st) gsx1(24, st < 7 ? st : st - 6);
-        }
+        if (gfst) { gfst = 0; gsx1(23, 1); }
         if (col != gfcol) { gsx1(25, gcolour[col]); gfcol = col; }
 }
 
-static void gfill(int *p, int n, int col, int st)
+static void gfill(int *p, int n, int col)
 {
         wm(1);
-        gfattr(col, st);
+        gfattr(col);
         gpts(p, n);
         gsx(9, 0, n, 0);
 }
@@ -260,7 +253,7 @@ static void bar(int x0, int y0, int x1, int y1, int col)
         int p[4];
 
         wm(1);
-        gfattr(col, 0);
+        gfattr(col);
         p[0] = x0; p[1] = y1; p[2] = x1; p[3] = y0;
         gpts(p, 2);
         gsx(11, 1, 2, 0);
@@ -299,19 +292,100 @@ void s_text(int x, int y, char *s, int n, int att)
         gsx(8, 0, 1, n);
 }
 
+/* ---- "WAIT", over the menu, and something that turns: while the screen is drawn, or looked through,
+ * if it takes more than a moment */
+static int busy, busyn;
+static long busyt;
+
+void v_tick()
+{
+        static char b[] = "WAIT /", c[] = "/-\\|";
+        long t;
+
+        if (!busy) return;
+        t = k_ticks();
+        if (t - busyt < 10 && t >= busyt) return;
+        busyt = t;
+        b[5] = c[busyn++ & 3];
+        s_text(scrw - 6 * cw, 0, b, 6, 0);
+}
+
+void v_busy(int on)
+{
+        if (on) {
+                if (!busy++) { busyn = 0; busyt = k_ticks(); }
+                if (textscr || plotting) busy = 0;
+        } else if (busy && !--busy && busyn) s_text(scrw - 6 * cw, 0, "", 6, 0);
+}
+
 /* ---- the display list: words.
  * entity:   $8000 | 1 cut by the edge | 2 erased, address.l
  * polyline: line type << 10 | colour << 8 | points, x, y ...
- * area:     $2000 | colour << 8 | points, pattern, x, y ... */
-static void dlput(int tag, int st, int *p, int n)
+ * area:     $2000 | colour << 8 | points, x, y ...
+ * It is at the top of the free memory, just over it (atop), and it moves: if it is full and there is
+ * plenty of memory it takes twice as much, and when the drawing needs it, it gives back what it does
+ * not use, and at last everything (then the screen is drawn from the drawing: slower) */
+static void dlmove(char *to)
+{
+        int *p = dl, *q = (int *) to;
+        long k = dln;
+
+        if (q < p) while (k--) *q++ = *p++;
+        else for (p += k, q += k; k--; ) *--q = *--p;
+        dl = (int *) to;
+        atop = to;
+}
+
+static int dlgrow()
+{
+        if ((char *) dl != atop || !dlmax || atop - aend < dlmax * 4 + 60000L) return 0;
+        dlmove(atop - dlmax * 2);
+        dlmax += dlmax;
+        return 1;
+}
+
+/* empty, as big as at the start, or what there is */
+void v_dlnew()
+{
+        long n;
+
+        if ((char *) dl != atop) return;        /* (dwg.c has something there) */
+        atop += dlmax * 2;
+        n = (atop - aend - 500L) / 2;
+        dlmax = n < 1000 ? 0 : n > dl0max ? dl0max : n & ~1L;
+        atop -= dlmax * 2;
+        dl = (int *) atop;
+        dln = 0;
+        dlok = 0;
+}
+
+/* the drawing needs memory. 0 = there was none to give */
+int v_dlfree()
+{
+        long k = dlok ? dlmax - dln : 0;
+
+        if ((char *) dl != atop || !dlmax) return 0;
+        if (k > 1000) {
+                k = (k - 200) & ~1L;
+                dlmax -= k;
+                dlmove(atop + k * 2);
+                return 1;
+        }
+        atop += dlmax * 2;
+        dl = (int *) atop;
+        dlmax = dln = 0;
+        if (dlok) { dlok = 0; dlfull = 1; }
+        return 1;
+}
+
+static void dlput(int tag, int *p, int n)
 {
         int *q;
 
         if (!dlog || !dlok) return;
-        if (dln + n + n + 2 > dlmax) { dlok = 0; dlfull = 1; return; }
+        if (dln + n + n + 1 > dlmax && !dlgrow()) { dlok = 0; dlfull = 1; return; }
         q = dl + dln;
         *q++ = tag;
-        if (tag & 0x2000) *q++ = st;
         for (n += n; n > 0; n--) *q++ = *p++;
         dln = q - dl;
 }
@@ -323,7 +397,7 @@ void v_flush()
         if (!n) return;
         vn = 0;
         if (plotting) { pl_poly(vbuf, n, blt); return; }
-        dlput(blt << 10 | bcol << 8 | n, 0, vbuf, n);
+        dlput(blt << 10 | bcol << 8 | n, vbuf, n);
         gline(vbuf, n, bcol, blt);
 }
 
@@ -342,9 +416,26 @@ static long dlfind(ENT *e)
                 if (*p < 0) {
                         if (p[1] == hi && p[2] == lo && !(*p & 2)) return p - dl;
                         p += 3;
-                } else p += ((*p & 255) << 1) + (*p & 0x2000 ? 2 : 1);
+                } else p += ((*p & 255) << 1) + 1;
         }
         return -1;
+}
+
+/* the records are going to move (db_pack): the list has where they will be */
+void v_remap()
+{
+        int *p = dl, *q = dl + dln;
+        long e;
+
+        if (!dlok) { dln = 0; return; }
+        while (p < q) {
+                if (*p < 0) {
+                        e = *p & 2 ? 0L : (long) e_fwd((ENT *) ((long) p[1] << 16 | (ui) p[2]));
+                        if (!e) *p |= 2;
+                        p[1] = (int) (e >> 16); p[2] = (int) e;
+                        p += 3;
+                } else p += ((*p & 255) << 1) + 1;
+        }
 }
 
 /* draws an entity of the list from p; col, lt: -1 its own. Returns the next */
@@ -356,10 +447,8 @@ static int *dlplay(int *p, int col, int lt)
                 t = *p++;
                 n = t & 255;
                 c = col < 0 ? t >> 8 & 3 : col;
-                if (t & 0x2000) {
-                        gfill(p + 1, n, c, *p);
-                        p++;
-                } else gline(p, n, c, lt < 0 ? t >> 10 & 7 : lt);
+                if (t & 0x2000) gfill(p, n, c);
+                else gline(p, n, c, lt < 0 ? t >> 10 & 7 : lt);
                 p += n + n;
         }
         return p;
@@ -369,7 +458,7 @@ static void dlskip(int **pp)
 {
         int *p = *pp, *q = dl + dln;
 
-        while (p < q && *p >= 0) p += ((*p & 255) << 1) + (*p & 0x2000 ? 2 : 1);
+        while (p < q && *p >= 0) p += ((*p & 255) << 1) + 1;
         *pp = p;
 }
 
@@ -486,7 +575,6 @@ void v_unproj(int px, int py, double *p)
 }
 
 /* ---- areas: clip the polygon p (n points, longs) and fill it */
-#define MAXFP 140
 static long fa[MAXFP * 2 + 20], fb[MAXFP * 2 + 20];
 
 static long cross_(long a0, long b0, long a1, long b1, long e)
@@ -499,7 +587,7 @@ static long cross_(long a0, long b0, long a1, long b1, long e)
         return a0 + (long) ((double) (a1 - a0) * (double) (e - b0) / (double) db);
 }
 
-void v_fillpoly(long *p, int n, int style, int col)
+void v_fillpoly(long *p, int n, int col)
 {
         long *s, *d, *o, *q, *t, edge;
         int side, k, m, ax, in0, in1, ip[MAXFP * 2 + 20];
@@ -538,9 +626,9 @@ void v_fillpoly(long *p, int n, int style, int col)
         }
         if (n < 2) return;
         for (k = 0; k < n + n; k++) ip[k] = (int) s[k];
-        if (plotting) { pl_fill(ip, n, style); return; }
-        dlput(0x2000 | col << 8 | n, style, ip, n);
-        gfill(ip, n, col, style);
+        if (plotting) { pl_fill(ip, n); return; }
+        dlput(0x2000 | col << 8 | n, ip, n);
+        gfill(ip, n, col);
 }
 
 /* ---- entities. The matrix, and what BYBLOCK and layer 0 mean now */
@@ -629,7 +717,7 @@ static void wide(double *a, double *b, double w0, double w1, int col)
                 bad |= xf_pt(q, &cm->x, p + k + k);
         }
         if (bad) { vbad = 1; return; }
-        if (fill && plan) v_fillpoly(p, 4, 0, bcol);
+        if (fill && plan) v_fillpoly(p, 4, bcol);
         else for (k = 0; k < 4; k++) v_seg(p + k + k, p + (k == 3 ? 0 : k + k + 2));
 }
 
@@ -691,7 +779,7 @@ static int le(uc *p) { return p[0] | p[1] << 8; }
 /* loads the font of a style: 0 = there is no such file (the first one is used) */
 int v_loadshx(STYLE *s)
 {
-        char n[20], *p;
+        char n[20], *p, *base;
         uc *t;
         int i, h, cnt, c;
         long len, o;
@@ -716,23 +804,24 @@ int v_loadshx(STYLE *s)
                 return 0;
         }
         for (len = 0; (c = f_getc()) >= 0; len++) {     /* over the free memory */
-                if (aend + len + 8 > atop) { f_close_r(); return 0; }
+                if (aend + len + len + 16 > atop && !v_dlfree()) { f_close_r(); return 0; }
                 aend[len] = c;
         }
         f_close_r();
         if (len < 40 || sncmpi(aend, "AUTOCAD-86 SHAPES", 17)) return 0;
         len = (len + 3) & ~3L;
-        atop -= len;
-        for (o = len; (o -= 4) >= 0; ) *(long *) (atop + o) = *(long *) (aend + o);
+        dlmove(atop - len);                     /* (under the list) */
+        base = atop + dlmax * 2;
+        for (o = len; (o -= 4) >= 0; ) *(long *) (base + o) = *(long *) (aend + o);
         f = &font[nfont++];
         bzero_((char *) f, (long) sizeof(FONT));
         scpy(f->name, s->font, 14);
-        for (p = atop; *p != 26; p++) ;
+        for (p = base; *p != 26; p++) ;
         t = (uc *) p + 1;
         cnt = le(t + 4);
         t += 6;
-        o = (char *) t + cnt * 4L - atop;
-        f->p = atop;
+        o = (char *) t + cnt * 4L - base;
+        f->p = base;
         for (i = 0; i < cnt; i++, t += 4) {
                 c = le(t);
                 if (c < 130 && c >= 0) f->off[c] = (int) o;
@@ -863,7 +952,7 @@ static void shape(FONT *f, int c, int lev)
 
 static void tstr(ENT *e, FONT *f)
 {
-        uc *s = (uc *) (D(e) + 9);
+        uc *s = (uc *) txtof(e);
         int c;
 
         tx = ty = tpen = 0;
@@ -937,7 +1026,7 @@ static void text(ENT *e)
         u[2] = cm->c[0] * x + cm->c[2] * y; u[3] = cm->c[1] * x + cm->c[3] * y;
         for (m = 0.0, i = 0; i < 4; i++) m = dmax(m, fabs(u[i]));
         if (vmode != VM_EXT && (qtext || m * f->above < 3.0)) {
-                m = slen((char *) (d + 9)) * 16.0;      /* too small: a line */
+                m = slen(txtof(e)) * 16.0;      /* too small: a line */
                 if (m * dmax(fabs(u[0]), fabs(u[1])) > 1e8) return;
                 q[0] = o[0] + (long) (u[0] * m); q[1] = o[1] + (long) (u[1] * m);
                 v_seg(o, q);
@@ -970,9 +1059,13 @@ void v_ent(ENT *e)
         double *d = D(e);
         ENT *in, *end;
 
+        v_tick();
+        if (e->type == T_ATTDEF && depth) {     /* in a block only the constant ones are seen */
+                if (!(e->c & AF_CON) || !attmode || (e->c & AF_INV && attmode < 2)) return;
+        } else if (e->type == T_ATTRIB && (!attmode || (e->c & AF_INV && attmode < 2))) return;
         lay = e->lay || plev < 0 ? e->lay : plev;
         l = &layer[lay];
-        if ((l->off && !(e->type == T_INSERT)) || l->frz) return;
+        if ((l->off && e->type != T_INSERT && e->type != T_DIM) || l->frz) return;
         col = e->col == 0 ? l->col : e->col == 255 ? pcol : e->col;
         lt = e->lt == 0 ? l->lt : e->lt == 255 ? plt : e->lt;
         if (e->type == T_INSERT) {
@@ -992,11 +1085,29 @@ void v_ent(ENT *e)
                                 if (in->type) v_ent(in);
                         }
                         depth--;
+                        if (ATT0(e) >= NEXT(e)) continue;       /* its attributes: where the block is */
+                        n = *o;
+                        if (i || j) {
+                                double co = cos(RAD(d[6])), si = sin(RAD(d[6])), x, y;
+                                x = i * d[7] * co - j * d[8] * si; y = i * d[7] * si + j * d[8] * co;
+                                for (k = 0; k < 2; k++) n.t[k] += o->c[k] * x + o->c[k + 2] * y;
+                                vm_fix(&n);
+                        }
+                        for (in = ATT0(e); in < NEXT(e); in = NEXT(in)) v_ent(in);
                 }
                 cm = o; plev = s0; pcol = s1; plt = s2;
                 return;
         }
-        if (e->type == T_TEXT) lt = 1;          /* always continuous */
+        if (e->type == T_DIM) {
+                s0 = plev; s1 = pcol; s2 = plt;
+                plev = lay; pcol = col; plt = lt;
+                depth++;
+                for (in = DIM0(e); in < NEXT(e) && !cancelled; in = NEXT(in)) v_ent(in);
+                depth--;
+                plev = s0; pcol = s1; plt = s2;
+                return;
+        }
+        if (e->type == T_TEXT || e->type >= T_ATTDEF) lt = 1;          /* always continuous */
         if (plotting) {                         /* only the ones of this pen */
                 k = pl_pen(col);
                 plmask |= 1 << k;
@@ -1017,30 +1128,19 @@ void v_ent(ENT *e)
         case T_LINE: seg3(d, d + 3); break;
         case T_CIRCLE: arc3(d, d[3], 0.0, 360.0); break;
         case T_ARC: arc3(d, d[3], d[4], d[5] > d[4] ? d[5] - d[4] : d[5] - d[4] + 360.0); break;
-        case T_TEXT: text(e); break;
+        case T_TEXT: case T_ATTDEF: case T_ATTRIB: text(e); break;
         case T_FACE: loop4(d, e->a); break;
         case T_SOLID: {
                 long p[8];
                 static int ord[4] = { 0, 1, 3, 2 };
                 for (k = i = 0; k < 4; k++) i |= xf_pt(d + ord[k] * 3, &cm->x, p + k + k);
                 if (i) { vbad = 1; break; }
-                if (fill && plan) v_fillpoly(p, 4, 0, bcol);
+                if (fill && plan) v_fillpoly(p, 4, bcol);
                 else for (k = 0; k < 4; k++) v_seg(p + k + k, p + (k == 3 ? 0 : k + k + 2));
                 break;
         }
         case T_PLINE: pline(e); break;
-        case T_HATCH: {
-                static long hp[MAXFP * 2];
-                double q[3];
-                q[2] = 0.0;
-                for (k = i = 0; k < e->a && k < MAXFP; k++) {
-                        q[0] = d[k + k]; q[1] = d[k + k + 1];
-                        i |= xf_pt(q, &cm->x, hp + k + k);
-                }
-                if (i) { vbad = 1; break; }
-                if (fill || !e->b) v_fillpoly(hp, k, e->b, bcol);
-                break;
-        }
+        case T_HATCH: h_draw(e, cm, bcol); break;
         }
 }
 
@@ -1067,7 +1167,7 @@ void v_log(ENT *e)
         long at = dln;
 
         if (dlok) {
-                if (dln + 3 > dlmax) { dlok = 0; dlfull = 1; }
+                if (dln + 3 > dlmax && !dlgrow()) { dlok = 0; dlfull = 1; }
                 else {
                         dl[dln] = (int) 0x8000;
                         dl[dln + 1] = (int) ((long) e >> 16);
@@ -1174,8 +1274,10 @@ void v_regen()
         ENT *e;
 
         v_set();
+        v_busy(1);
         bar(WX0, WY0, WX1, WY1, 0);
         dln = 0;
+        if (dlmax < dl0max) v_dlnew();
         dlok = 1;
         dlfull = 0;
         v_grid();
@@ -1184,6 +1286,7 @@ void v_regen()
                 if (!(++vcount & 7)) u_key();
                 if (cancelled) { dlok = 0; break; }
         }
+        v_busy(0);
 }
 
 void v_redraw()
@@ -1191,6 +1294,7 @@ void v_redraw()
         int *p, t;
 
         if (!dlok) { v_regen(); return; }
+        v_busy(1);
         bar(WX0, WY0, WX1, WY1, 0);
         v_grid();
         for (p = dl; p < dl + dln; ) {
@@ -1198,7 +1302,9 @@ void v_redraw()
                 p += 3;
                 if (t & 2) dlskip(&p);
                 else p = dlplay(p, -1, -1);
+                v_tick();
         }
+        v_busy(0);
 }
 
 /* extents in the plane of the view: x0 y0 x1 y1. 0 = nothing */
@@ -1209,6 +1315,7 @@ int v_ext(double *box)
         ENT *e;
         int k, any = 0;
 
+        v_busy(1);
         sv = vm0;
         for (k = 0; k < 4; k++) {
                 vext[0] = vext[1] = 0x7FFFFFFFL;
@@ -1226,6 +1333,7 @@ int v_ext(double *box)
         }
         vmode = VM_DRAW;
         vm0 = sv;
+        v_busy(0);
         if (cancelled) return 0;
         if (vext[2] >= vext[0]) {
                 any = 1;
@@ -1240,7 +1348,7 @@ int v_ext(double *box)
  * and all of them on the screen */
 int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max)
 {
-        int *p, *q, t, n = 0, k, any, c;
+        int *p, *q, t, n = 0, k, any;
         long a[2], b[2];
         ENT *e;
 
@@ -1250,11 +1358,13 @@ int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max)
         vwin[1] = y0 < y1 ? y0 : y1; vwin[3] = y0 < y1 ? y1 : y0;
         vmode = mode;
         if (!dlok) {
+                v_busy(1);
                 EACH(e) {
                         vhit = 0;
                         top(e);
                         if (mode == VM_HIT ? vhit : !vhit) if (n < max) out[n++] = e;
                 }
+                v_busy(0);
                 vmode = VM_DRAW;
                 return n;
         }
@@ -1267,8 +1377,7 @@ int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max)
                 while (p < q && *p >= 0) {
                         any = 1;
                         k = *p & 255;
-                        c = *p & 0x2000;
-                        p += c ? 2 : 1;
+                        p++;
                         if (vhit) { p += k + k; continue; }
                         a[0] = p[0]; a[1] = p[1];
                         while (--k > 0) {
@@ -1285,23 +1394,61 @@ int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max)
         return n;
 }
 
-/* the memory: the list has a part of it, the drawing the rest */
+/* from lo, with 640K or less, to hi: one more for each d bytes that are free over that */
+int maxsel, maxpick, maxpb, maxpv, maxos, maxblk, maxlay, maxsty, maxview;
+static int vlim(long d, int lo, int hi)
+{
+        long n = memtop - memlo - 230000L;
+
+        n = n > 0 ? lo + n / d : lo;
+        return n > hi ? hi : (int) n;
+}
+
+/* room for n things of size s, with zeros */
+static char *vroom(int n, int s)
+{
+        char *p = arena;
+        long l = ((long) n * s + 3) & ~3L;
+
+        bzero_(p, l);
+        arena += l;
+        return p;
+}
+
+/* the memory: the tables, about a twentieth, and all the rest for the drawing, with
+ * a fifth of it for the list (40000 at most) while it does not need it */
 void v_init()
 {
-        long n = (memtop - bigbuf) / 5, sv;
+        long n = (memtop - memlo - 66000L) / 5;
 
-        if (n > 200000) n = 200000;
+        if (n > 40000L) n = 40000L;
         n &= ~3L;
-        dl = (int *) bigbuf;
-        dlmax = n / 2;
-        if ((sv = savesize()) != 0) mmem.addr = (long) (bigbuf + n);
-        arena = bigbuf + n + sv;
+        dl0max = n / 2;
+        arena = memlo;
+        if ((n = savesize()) != 0) { mmem.addr = (long) arena; arena += n; }
+        maxsel = vlim(500L, 1400, 30000); 
+        maxpb = vlim(4500L, 400, 8000); maxpv = (int) ((long) maxpb * sizeof(PRIM) / sizeof(VERT)) - 1;
+        maxos = vlim(25000L, 160, 2000);
+        maxblk = vlim(6000L, 120, 4000); maxlay = vlim(5000L, 64, 250);
+        maxsty = vlim(20000L, 8, 64); maxview = vlim(20000L, 12, 100);
+        sel = (ENT **) vroom(maxsel, 4);
+        pbuf = (PRIM *) vroom(maxpb, sizeof(PRIM)); ospb = (PRIM *) vroom(maxos, sizeof(PRIM));
+        pickv = (ENT **) pbuf;                  /* (what is selected comes before its segments) */
+        maxpick = maxpb > 1700 ? 30000 : (int) (maxpb * (long) sizeof(PRIM) / 4);
+        block = (BLOCK *) vroom(maxblk, sizeof(BLOCK)); layer = (LAYER *) vroom(maxlay, sizeof(LAYER));
+        style = (STYLE *) vroom(maxsty, sizeof(STYLE)); view = (VIEW *) vroom(maxview, sizeof(VIEW));
+        wmb = (uc *) vroom(maxblk, 1); wml = (uc *) vroom(maxlay, 1); wms = (uc *) vroom(maxsty, 1);
+        dwbm = (int *) vroom(maxblk, 4);
         aend = arena;
         atop = (char *) ((long) memtop & ~3L);
+        dl = (int *) atop;
+        dlmax = 0;
+        v_dlnew();
         v_dir(0.0, 0.0, 1.0);
         vsc = 20.0;
 }
 
-long freemem() { return atop - aend; }
+/* with the one of the list, that is given when it is needed */
+long freemem() { return atop - aend + ((char *) dl == atop ? dlmax * 2 : 0L); }
 
 int v_fontok() { return nfont > 0; }

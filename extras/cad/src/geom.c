@@ -19,7 +19,8 @@ void bulge2arc(double x0, double y0, double x1, double y1, double b, PRIM *p)
         else p->a0 = ang(x1 - p->cx, y1 - p->cy);
 }
 
-PRIM pbuf[MAXPB];               /* for the command that needs it: only one at a time */
+PRIM *pbuf;                     /* for the command that needs it: only one at a time */
+PRIM *ospb;                     /* for osnap, which can come in the middle of them */
 static PRIM *pout;
 static int pmax, pn_;
 
@@ -97,7 +98,7 @@ static void pent(ENT *e, VM *m, int lev)
         case T_HATCH:
                 for (k = 0; k < e->a; k++) {
                         n = k + 1 == e->a ? 0 : k + 1;
-                        pseg(m, d[k + k], d[k + k + 1], d[n + n], d[n + n + 1]);
+                        if (!h_bridge(e, n)) pseg(m, d[k + k], d[k + k + 1], d[n + n], d[n + n + 1]);
                 }
                 break;
         case T_PLINE:
@@ -112,6 +113,7 @@ static void pent(ENT *e, VM *m, int lev)
                         }
                 }
                 break;
+        case T_DIM: { ENT *in; for (in = DIM0(e); in < NEXT(e); in = NEXT(in)) pent(in, m, lev + 1); break; }
         case T_INSERT: {
                 VM o, i;
                 ENT *in = block[e->a].e, *end;
@@ -259,7 +261,7 @@ static double ly_(double r, double a) { return r * sin(RAD(a)); }
 int osnap(int mode, double *pt, double *base, int px, int py)
 {
         static ENT *t[24];
-        static PRIM ps[160];
+        PRIM *ps = ospb;
         static int near_[40];
         int n, i, k, m = 0, c, a = aperture / 2, j, r;
         double q[2], reach, o[4], d, l;
@@ -272,8 +274,9 @@ int osnap(int mode, double *pt, double *base, int px, int py)
         for (i = 0, c = 0; i < n; i++) {
                 double *d_ = D(t[i]);
                 if (t[i]->type == T_POINT && mode & OS_NOD) ocand(d_[0], d_[1]);
-                if ((t[i]->type == T_INSERT || t[i]->type == T_TEXT) && mode & OS_INS) ocand(d_[0], d_[1]);
-                k = prims(t[i], ps + c, 160 - c);
+                if ((t[i]->type == T_INSERT || t[i]->type == T_TEXT || t[i]->type == T_ATTDEF) && mode & OS_INS) ocand(d_[0], d_[1]);
+                if (t[i]->type == T_DIM && mode & OS_NOD) { ocand(d_[4], d_[5]); ocand(d_[6], d_[7]); }
+                k = prims(t[i], ps + c, maxos - c);
                 for (j = c, c += k; j < c; j++)
                         if (nearest(ps + j, ocur[0], ocur[1], q) <= reach && m < 40) near_[m++] = j;
         }
@@ -388,6 +391,7 @@ static void trp(TR *t, double *p)
 void xform(ENT *e, TR *t)
 {
         double *d = D(e), a, w;
+        ENT *in;
         VERT *v;
         int k;
 
@@ -401,7 +405,7 @@ void xform(ENT *e, TR *t)
                 if (t->mir) { a = 2.0 * t->phi - d[5]; d[5] = norm(2.0 * t->phi - d[4]); d[4] = norm(a); }
                 else { d[4] = norm(d[4] + t->rot); d[5] = norm(d[5] + t->rot); }
                 break;
-        case T_TEXT:
+        case T_TEXT: case T_ATTDEF: case T_ATTRIB:
                 if (t->mir) {           /* (as MIRRTEXT 0: it can still be read) */
                         w = v_textw(e);
                         a = d[4];
@@ -426,7 +430,16 @@ void xform(ENT *e, TR *t)
         case T_SOLID: case T_FACE:
                 for (k = 0; k < 4; k++, d += 3) { trp(t, d); d[2] *= t->s; }
                 break;
-        case T_HATCH: for (k = 0; k < e->a; k++) trp(t, d + k + k); break;
+        case T_HATCH:
+                for (k = 0; k < e->a; k++) trp(t, d + k + k);
+                if (e->b) {
+                        HPAT *h = HP(e);
+                        trp(t, &h->x);
+                        h->sc *= t->s;
+                        if (t->mir) { h->mir = !h->mir; h->ang = norm(2.0 * t->phi - h->ang); }
+                        else h->ang = norm(h->ang + t->rot);
+                }
+                break;
         case T_PLINE:
                 for (v = V(e), k = 0; k < e->a; k++, v++) {
                         trp(t, &v->x);
@@ -435,11 +448,19 @@ void xform(ENT *e, TR *t)
                 }
                 break;
         case T_INSERT:
+                for (in = ATT0(e); in < NEXT(e); in = NEXT(in)) xform(in, t);
                 trp(t, d);
                 d[2] *= t->s;
                 d[3] *= t->s; d[4] *= t->s; d[5] *= t->s; d[7] *= t->s; d[8] *= t->s;
                 if (t->mir) { d[4] = -d[4]; d[8] = -d[8]; d[6] = norm(2.0 * t->phi - d[6]); }
                 else d[6] = norm(d[6] + t->rot);
+                break;
+        case T_DIM:                             /* its picture is made again; if it only moves, it moves too */
+                for (k = 0; k < 6; k++) trp(t, d + k + k);
+                d[13] *= fabs(t->s);
+                d[12] = norm(t->mir ? 2.0 * t->phi - d[12] : d[12] + t->rot);
+                if ((t->a != 1.0 || t->d != 1.0) && (e->b & 7) < 6 && (char *) NEXT(e) == aend) dm_regen(e);
+                else for (in = DIM0(e); in < NEXT(e); in = NEXT(in)) xform(in, t);
                 break;
         }
 }

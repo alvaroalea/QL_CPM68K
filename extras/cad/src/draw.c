@@ -294,7 +294,6 @@ void c_arc()
 }
 
 /* ---- PLINE */
-VERT pv[MAXPV + 1];
 static double plw0, plw1;       /* widths */
 static struct { ENT e; VERT v[2]; } ptmp;
 
@@ -325,7 +324,7 @@ void c_pline()
         VERT *v;
 
         if (getpt("From point: ", (double *) 0, p) != G_PT) return;
-        bzero_((char *) pv, (long) sizeof(pv));
+        bzero_((char *) pv, (long) sizeof(VERT));
         pv[0].x = p[0]; pv[0].y = p[1];
         pr("\nCurrent line-width is %f", plw0);
         b[2] = 0.0;
@@ -416,7 +415,8 @@ void c_pline()
                 if (p[0] == b[0] && p[1] == b[1]) continue;
                 dirset = 0;
                 v->bu = a; v->w0 = plw0; v->w1 = plw1;
-                pv[n].x = p[0]; pv[n].y = p[1]; pv[n].bu = 0.0;
+                bzero_((char *) (pv + n), (long) sizeof(VERT));
+                pv[n].x = p[0]; pv[n].y = p[1];
                 pseg_(n, 0);
                 n++;
                 plw0 = plw1;
@@ -592,16 +592,16 @@ void c_trace()
 /* ---- TEXT */
 static double txnext[3], txrot, txh;
 static int txju, txany;
-void c_text()
+/* where a text goes, and its size (txh, txrot). *jp as in DXF; with 3 and 5, up to q. 0 = nothing */
+int tx_ask(double *p, double *q, int *jp)
 {
-        double p[3], q[3], h, w;
-        int k, ju = 0, vj = 0, same = 0;
-        ENT *e;
+        double h;
+        int k, ju = 0, same = 0;
 
 again:  k = getpt("Start point or Align/Center/Fit/Middle/Right/Style: ", (double *) 0, p);
-        if (k == G_CAN) return;
+        if (k == G_CAN) return 0;
         if (k == G_NUL) {
-                if (!txany) return;
+                if (!txany) return 0;
                 p[0] = txnext[0]; p[1] = txnext[1];
                 ju = txju;
                 same = 1;
@@ -626,29 +626,38 @@ again:  k = getpt("Start point or Align/Center/Fit/Middle/Right/Style: ", (doubl
                 if (!k) { pr("\nInvalid.\n"); goto again; }
                 ju = k == 1 ? 3 : k == 2 ? 1 : k == 3 ? 5 : k == 4 ? 4 : 2;
                 if (ju == 3 || ju == 5) {
-                        if (getpt("\nFirst text line point: ", (double *) 0, p) != G_PT) return;
-                        if (getpt("\nSecond text line point: ", p, q) != G_PT) return;
+                        if (getpt("\nFirst text line point: ", (double *) 0, p) != G_PT) return 0;
+                        if (getpt("\nSecond text line point: ", p, q) != G_PT) return 0;
                 } else if (getpt(ju == 1 ? "\nCenter point: " : ju == 2 ? "\nEnd point: " : "\nMiddle point: ",
-                        (double *) 0, p) != G_PT) return;
+                        (double *) 0, p) != G_PT) return 0;
         }
         if (!same) {
                 h = style[csty].h;
                 if (h == 0.0 && ju != 3) {
                         h = textsz;
                         pr("\nHeight <%f>: ", h);
-                        if (getdist("", p, &h) == G_CAN) return;
-                        if (h <= 0.0) return;
+                        if (getdist("", p, &h) == G_CAN) return 0;
+                        if (h <= 0.0) return 0;
                         textsz = h;
                 }
                 if (h == 0.0) h = 1.0;
                 if (ju != 3 && ju != 5) {
                         pr("\nRotation angle <%a>: ", txrot);
-                        if (getang("", p, &txrot) == G_CAN) return;
+                        if (getang("", p, &txrot) == G_CAN) return 0;
                 } else txrot = ang(q[0] - p[0], q[1] - p[1]);
                 txh = h;
         }
-        if (getln("\nText: ", I_STR, (double *) 0, (double *) 0) != G_STR) return;
-        if (!(e = mktext(p[0], p[1], txh, txrot, ibuf, ju, vj))) return;
+        *jp = ju;
+        return 1;
+}
+
+/* the text s, there. The next one will be under it */
+ENT *tx_make(double *p, double *q, int ju, char *s)
+{
+        double w;
+        ENT *e;
+
+        if (!(e = mktext(p[0], p[1], txh, txrot, s, ju, 0))) return 0;
         if (ju == 3 || ju == 5) {
                 w = v_textw(e);
                 if (w > 0.0) {
@@ -658,101 +667,22 @@ again:  k = getpt("Start point or Align/Center/Fit/Middle/Right/Style: ", (doubl
                 }
                 D(e)[7] = q[0]; D(e)[8] = q[1];
         }
-        e_show(e);
         txany = 1;
         txju = ju == 3 || ju == 5 ? 0 : ju;
         txnext[0] = p[0] + txh * 1.6667 * sin(RAD(txrot));
         txnext[1] = p[1] - txh * 1.6667 * cos(RAD(txrot));
+        return e;
 }
 
-/* ---- HATCH: the areas of GSX, inside closed lines */
-/* points of p (without the last one) in o, rev: from its end */
-int flat(PRIM *p, double *o, int max, int rev)
+void c_text()
 {
-        int n, k;
-        double a;
-
-        if (!p->arc) {
-                if (max < 1) return 0;
-                o[0] = rev ? p->x1 : p->x0; o[1] = rev ? p->y1 : p->y0;
-                return 1;
-        }
-        n = (int) (p->a1 / 10.0) + 1;
-        if (n > max) n = max;
-        for (k = 0; k < n; k++) {
-                a = RAD(p->a0 + p->a1 * (rev ? n - k : k) / n);
-                *o++ = p->cx + p->r * cos(a);
-                *o++ = p->cy + p->r * sin(a);
-        }
-        return n;
-}
-
-#define MAXHP 130
-#define hpr pbuf
-static double hpt[MAXHP * 2 + 4];
-
-/* a closed line with the pieces hpr[0..n-1]; the used ones get arc = -1. Points, 0 = open */
-static int loop1(int n, int s)
-{
-        int np = 0, k, rev = 0;
-        double x, y, x0, y0, tol;
-        PRIM *p = hpr + s;
-
-        if (p->arc && p->a1 >= 360.0) { np = flat(p, hpt, MAXHP, 0); p->arc = -1; return np; }
-        x0 = p->x0; y0 = p->y0;
-        for (;;) {
-                np += flat(p, hpt + np + np, MAXHP - np, rev);
-                x = rev ? p->x0 : p->x1; y = rev ? p->y0 : p->y1;
-                p->arc = -1;
-                tol = 1e-4 + 1e-6 * (fabs(x) + fabs(y));
-                if (fabs(x - x0) < tol && fabs(y - y0) < tol) return np > 2 ? np : 0;
-                for (k = 0; k < n; k++) {
-                        p = hpr + k;
-                        if (p->arc < 0) continue;
-                        if (fabs(p->x0 - x) < tol && fabs(p->y0 - y) < tol) { rev = 0; break; }
-                        if (fabs(p->x1 - x) < tol && fabs(p->y1 - y) < tol) { rev = 1; break; }
-                }
-                if (k == n || np >= MAXHP) return 0;
-        }
-}
-
-void c_hatch()
-{
-        static int last = 9;
-        char b[16];
-        int k, i, n, np, any = 0, st;
+        double p[3], q[3];
+        int ju;
         ENT *e;
 
-        for (;;) {
-                pr("Pattern (? or name) <%s>: ", hpat[last]);
-                k = getstr("", b, 16);
-                if (k == G_CAN) return;
-                if (k == G_NUL) break;
-                if (b[0] == '?') {
-                        u_text();
-                        for (k = 0; k < NHPAT; k++) pr("\n  %d  %s", k, hpat[k]);
-                        pr("\n");
-                        continue;
-                }
-                upper(b);
-                if (b[0] >= '0' && b[0] <= '9') { char *s = b; k = (int) str2d(&s); }
-                else for (k = 0; k < NHPAT; k++) if (!scmpi(b, hpat[k])) break;
-                if (k < NHPAT) { last = k; break; }
-                pr("\nUnknown pattern name %s.\n", b);
-        }
-        st = last;
-        if (select_((ENT ***) 0) < 1) return;
-        for (i = n = 0; i < nsel && n < MAXPB; i++) n += prims(sel[i], hpr + n, MAXPB - n);
-        for (i = 0; i < n; i++) {
-                if (hpr[i].arc < 0) continue;
-                if ((np = loop1(n, i)) < 3) continue;
-                if (!(e = e_new(T_HATCH, np * 16L))) return;
-                e->a = np; e->b = st;
-                bcopy_((char *) D(e), (char *) hpt, np * 16L);
-                e_show(e);
-                any++;
-        }
-        if (!any) pr("\nThe boundary is not closed.");
+        if (!tx_ask(p, q, &ju)) return;
+        if (getln("\nText: ", I_STR, (double *) 0, (double *) 0) != G_STR) return;
+        if ((e = tx_make(p, q, ju, ibuf)) != 0) e_show(e);
 }
 
 /* ---- blocks */
@@ -780,7 +710,7 @@ void c_block()
         if (getpt("\nInsertion base point: ", (double *) 0, p) != G_PT) return;
         if (select_((ENT ***) 0) < 1) return;
         if ((k = blk_get(n)) < 0) { pr("\nToo many blocks."); return; }
-        for (i = 0; i < nsel; i++) if (sel[i]->type == T_INSERT && sel[i]->a == k) {
+        for (i = 0; i < nsel; i++) if (ent_uses(sel[i], k, 0)) {
                 pr("\nBlock %s references itself.", block[k].name);
                 return;
         }
@@ -796,20 +726,85 @@ void c_block()
         b->size = aend - (char *) b;
         block[k].e = b;
         for (i = 0; i < nsel; i++) e_kill(sel[i]);
-        for (e = first(), i = 0; e; e = more(e)) if (e->type == T_INSERT && e->a == k) i = 1;
+        ooplev = ulev;
+        for (e = first(), i = 0; e; e = more(e)) if (ent_uses(e, k, 0)) i = 1;
         if (i) v_regen();
+}
+
+/* a file with a block, with all the drawing (*) or with what is selected, which is erased */
+void c_wblock()
+{
+        char f[FNLEN], g[FNLEN], n[34];
+        double p[3], *base = p;
+        int k, i, what;
+
+        if (getstr("File name: ", f, FNLEN) != G_STR) return;
+        if (isext(f, ".DWG")) { pr("\nDrawings are saved as DXF."); return; }
+        scpy(f, addext(f, ".DXF"), FNLEN);
+        if (f_open(f)) {
+                f_close_r();
+                scpy(g, f, FNLEN);
+                sys_where(g);                   /* (with the programs: it is another one) */
+                if (!scmp(f, g)) {
+                        pr("\nA drawing with this name already exists.");
+                        if (getkw("\nDo you want to replace it? <N> ", "Yes No") != 1) return;
+                }
+        }
+        k = getstr("\nBlock name: ", n, 34);
+        if (k == G_CAN) return;
+        if (k == G_NUL) {
+                if (getpt("\nInsertion base point: ", (double *) 0, p) != G_PT) return;
+                if (select_((ENT ***) 0) < 1) return;
+                what = W_SEL;
+        } else if (!scmp(n, "*")) { what = W_USED; base = insbase; }
+        else {
+                if (!scmp(n, "=")) sys_base(n, f);
+                what = blk_find(n);
+                if (what < 0 || !block[what].e) { upper(n); pr("\nBlock %s is not defined.", n); return; }
+                base = D(block[what].e);
+        }
+        pr("\nWriting %s ...", f);
+        if (!dxf_out(f, what, base)) { pr("\n** Cannot write the file (disk full?) **"); return; }
+        if (what != W_SEL) return;
+        for (i = 0; i < nsel; i++) e_kill(sel[i]);
+        ooplev = ulev;
+}
+
+/* INSERT NAME, if there is no such block; NAME=FILE or NAME= always. The block, -1 = no */
+static int fromfile(char *n, char *f)
+{
+        char b[FNLEN];
+        ENT *e;
+        int k, r, nb = nblk, was;
+
+        if (isext(f, ".DWG")) { pr("\nOnly a DXF can be inserted: open the DWG and SAVE it."); return -1; }
+        if (!n[0]) { pr("\nInvalid block name."); return -1; }
+        scpy(b, addext(f, ".DXF"), FNLEN);
+        if ((k = blk_get(n)) < 0) { pr("\nToo many blocks."); return -1; }
+        was = block[k].e != 0;
+        if ((r = dxf_block(b, k)) <= 0) {
+                nblk = nb;                      /* (a name without a block) */
+                if (!r) pr("\nBlock %s is not defined, and there is no file %s.", block[k].name, b);
+                return -1;
+        }
+        if (was) {
+                pr("\nBlock %s redefined.", block[k].name);
+                for (e = first(); e; e = more(e)) if (ent_uses(e, k, 0)) break;
+                if (e) v_regen();
+        }
+        return k;
 }
 
 static char lastblk[32];
 static void insert(int multi)
 {
-        char n[34];
+        char n[32 + FNLEN], b[34], *f;
         double p[3], sx = 1.0, sy, rot = 0.0, dr = 0.0, dc = 0.0;
         int k, nr = 1, nc = 1;
         ENT *e;
 
         pr(lastblk[0] ? "Block name (or ?) <%s>: " : "Block name (or ?): ", lastblk);
-        k = getstr("", n, 34);
+        k = getstr("", n, 32 + FNLEN);
         if (k == G_CAN) return;
         if (k == G_NUL) { if (!lastblk[0]) return; scpy(n, lastblk, 34); }
         if (n[0] == '?') {
@@ -817,8 +812,19 @@ static void insert(int multi)
                 for (k = 0; k < nblk; k++) if (block[k].e) { pr("\n  %s", block[k].name); u_more(); }
                 return;
         }
-        k = blk_find(n);
-        if (k < 0 || !block[k].e) { upper(n); pr("\nBlock %s is not defined.", n); return; }
+        for (f = n; *f && *f != '='; f++) ;
+        if (*f) {
+                *f++ = 0;
+                sys_base(b, n);
+                if ((k = fromfile(b, *f ? f : n)) < 0) return;
+        } else {
+                k = blk_find(n);
+                if (k < 0 || !block[k].e) {
+                        sys_base(b, n);
+                        k = blk_find(b);        /* (flp2_PART, and PART is already here) */
+                }
+                if ((k < 0 || !block[k].e) && (k = fromfile(b, n)) < 0) return;
+        }
         scpy(lastblk, block[k].name, 32);
         if (getpt("\nInsertion point: ", (double *) 0, p) != G_PT) return;
         if (getdist("\nX scale factor <1>: ", p, &sx) == G_CAN || sx == 0.0) return;
@@ -831,254 +837,14 @@ static void insert(int multi)
                 if (nr > 1 && getdist("\nUnit cell or distance between rows (---): ", (double *) 0, &dr) != G_PT) return;
                 if (nc > 1 && getdist("\nDistance between columns (|||): ", (double *) 0, &dc) != G_PT) return;
         }
+        if (!att_ask(k)) return;
         if (!(e = e_new(T_INSERT, 72L))) return;
         e->a = k; e->b = nc; e->c = nr;
         D(e)[0] = p[0]; D(e)[1] = p[1];
         D(e)[3] = sx; D(e)[4] = sy; D(e)[5] = fabs(sx);
         D(e)[6] = norm(rot); D(e)[7] = dc; D(e)[8] = dr;
+        att_put(e);
         e_show(e);
 }
 void c_insert() { insert(0); }
 void c_minsert() { insert(1); }
-
-/* ---- DIM: lines, SOLID arrows and texts (as with DIMASO off) */
-double dimtxt = 0.18, dimasz = 0.18, dimexo = 0.0625, dimexe = 0.18, dimscale = 1.0;
-extern int luprec;
-
-static void dl_(double x0, double y0, double x1, double y1)
-{
-        ENT *e = e_line(x0, y0, x1, y1);
-        if (e) e_show(e);
-}
-
-/* arrow with the point in x, y, that comes from the direction a (degrees) */
-static void arrow(double x, double y, double a)
-{
-        ENT *e = e_new(T_SOLID, 96L);
-        double *d, c = cos(RAD(a)), s = sin(RAD(a)), l = dimasz * dimscale, w = l / 6.0;
-
-        if (!e) return;
-        d = D(e);
-        d[0] = x - l * c - w * s; d[1] = y - l * s + w * c;
-        d[3] = x - l * c + w * s; d[4] = y - l * s - w * c;
-        d[6] = d[9] = x; d[7] = d[10] = y;
-        e_show(e);
-}
-
-static int dimtext(char *b, double v, char *pre)
-{
-        char t[40];
-        int k;
-
-        scpy(t, pre, 10);
-        fmtd(t + slen(t), v, luprec);
-        pr("\nDimension text <%s>: ", t);
-        k = getln("", I_STR, (double *) 0, (double *) 0);
-        if (k == G_CAN) return 0;
-        scpy(b, k == G_STR ? ibuf : t, 60);
-        return 1;
-}
-
-static ENT *dtx(double x, double y, char *s, int ju)
-{
-        ENT *e = mktext(x, y, dimtxt * dimscale, 0.0, s, ju, ju == 4 ? 0 : 2);
-        return e;
-}
-
-/* mode 1 horizontal, 2 vertical, 3 aligned, 4 rotated */
-static void dimlin(int mode)
-{
-        double a[3], b[3], l[3], dir = 0.0, c, s, t, d, w, h, pa, pb, qa[2], qb[2], g, ta, x, y;
-        char tx[60];
-        ENT *e;
-        PRIM p;
-        int k, sg;
-
-        if (mode == 4 && getang("\nDimension line angle <0>: ", (double *) 0, &dir) == G_CAN) return;
-        k = getpt("\nFirst extension line origin or RETURN to select: ", (double *) 0, a);
-        if (k == G_NUL) {
-                if (!(e = pickone("\nSelect line, arc, or circle: ", l)) || prim1(e, l, &p) < 0) return;
-                if (p.arc && p.a1 >= 360.0) {
-                        a[0] = p.cx - p.r; b[0] = p.cx + p.r; a[1] = b[1] = p.cy;
-                        if (mode == 2) { a[0] = b[0] = p.cx; a[1] = p.cy - p.r; b[1] = p.cy + p.r; }
-                } else { a[0] = p.x0; a[1] = p.y0; b[0] = p.x1; b[1] = p.y1; }
-        } else {
-                if (k != G_PT) return;
-                if (getpt("\nSecond extension line origin: ", a, b) != G_PT) return;
-        }
-        if (getpt("\nDimension line location: ", b, l) != G_PT) return;
-        if (mode == 2) dir = 90.0;
-        if (mode == 3) dir = ang(b[0] - a[0], b[1] - a[1]);
-        c = cos(RAD(dir)); s = sin(RAD(dir));
-        if (mode == 1) { c = 1.0; s = 0.0; }
-        if (mode == 2) { c = 0.0; s = 1.0; }
-        pa = a[0] * c + a[1] * s; pb = b[0] * c + b[1] * s;     /* along the dimension line */
-        h = l[1] * c - l[0] * s;                                /* its height */
-        d = fabs(pb - pa);
-        if (!dimtext(tx, d, "")) return;
-        if (pb < pa) { t = pa; pa = pb; pb = t; for (k = 0; k < 2; k++) { t = a[k]; a[k] = b[k]; b[k] = t; } }
-        qa[0] = pa * c - h * s; qa[1] = pa * s + h * c;
-        qb[0] = pb * c - h * s; qb[1] = pb * s + h * c;
-        for (k = 0; k < 2; k++) {               /* extension lines */
-                double *o = k ? b : a, *q = k ? qb : qa;
-                t = h - (o[1] * c - o[0] * s);
-                sg = t < 0.0 ? -1 : 1;
-                if (fabs(t) > dimexo * dimscale)
-                        dl_(o[0] - sg * dimexo * dimscale * s, o[1] + sg * dimexo * dimscale * c,
-                                q[0] - sg * dimexe * dimscale * s, q[1] + sg * dimexe * dimscale * c);
-        }
-        x = (qa[0] + qb[0]) / 2.0; y = (qa[1] + qb[1]) / 2.0;
-        e = dtx(x, y, tx, 4);
-        if (!e) return;
-        w = v_textw(e);
-        ta = dimasz * dimscale;
-        g = fabs(c) > 0.1 ? w / 2.0 / fabs(c) : 1e9;             /* half of the gap for the text */
-        if (fabs(s) > 0.1) g = dmin(g, dimtxt * dimscale * 0.5 / fabs(s));
-        g += dimtxt * dimscale * 0.4;
-        if (g + g + ta * 2.0 > d) {             /* it does not fit: out, after the second one */
-                double z = pb + ta * 2.5 + (fabs(c) > 0.1 ? w / 2.0 : dimtxt * dimscale);
-                D(e)[7] = z * c - h * s; D(e)[8] = z * s + h * c;
-                t_just(e);
-                e_show(e);
-                arrow(qa[0], qa[1], dir);
-                arrow(qb[0], qb[1], dir + 180.0);
-                dl_(qa[0] - 2.0 * ta * c, qa[1] - 2.0 * ta * s, qa[0], qa[1]);
-                dl_(qb[0], qb[1], qb[0] + 2.0 * ta * c, qb[1] + 2.0 * ta * s);
-                return;
-        }
-        e_show(e);
-        dl_(qa[0], qa[1], x - g * c, y - g * s);
-        dl_(x + g * c, y + g * s, qb[0], qb[1]);
-        arrow(qa[0], qa[1], dir + 180.0);
-        arrow(qb[0], qb[1], dir);
-}
-
-static void dimrad(int dia)
-{
-        double pt[3], a, c, s, x, y, w;
-        char tx[60];
-        ENT *e;
-        PRIM p;
-
-        if (!(e = pickone("\nSelect arc or circle: ", pt))) return;
-        if (prim1(e, pt, &p) < 0 || !p.arc) { pr("\nObject selected is not a circle or arc"); return; }
-        if (!dimtext(tx, dia ? p.r * 2.0 : p.r, dia ? "%%c" : "R")) return;
-        a = ang(pt[0] - p.cx, pt[1] - p.cy);
-        c = cos(RAD(a)); s = sin(RAD(a));
-        x = p.cx + p.r * c; y = p.cy + p.r * s;
-        arrow(x, y, a);
-        if (dia) { arrow(p.cx - p.r * c, p.cy - p.r * s, a + 180.0); dl_(p.cx - p.r * c, p.cy - p.r * s, x, y); }
-        else dl_(p.cx, p.cy, x, y);
-        w = dimasz * dimscale * 2.0;
-        dl_(x, y, x + w * c, y + w * s);
-        x += w * c; y += w * s;
-        if (c < 0.0) w = -w;
-        dl_(x, y, x + w / 2.0, y);
-        if ((e = dtx(x + w * 0.75, y, tx, c < 0.0 ? 2 : 0)) != 0) e_show(e);
-}
-
-static void dimcen()
-{
-        double pt[3], m = 0.09 * dimscale;
-        ENT *e;
-        PRIM p;
-
-        if (!(e = pickone("\nSelect arc or circle: ", pt)) || prim1(e, pt, &p) < 0 || !p.arc) return;
-        dl_(p.cx - m, p.cy, p.cx + m, p.cy);
-        dl_(p.cx, p.cy - m, p.cx, p.cy + m);
-}
-
-static void dimang()
-{
-        double a[3], b[3], l[3], o[4], r, t0, t1, tl, da, g;
-        char tx[60], n[20];
-        ENT *e, *f;
-        PRIM p, q;
-
-        if (!(e = pickone("\nSelect first line: ", a)) || prim1(e, a, &p) < 0) return;
-        if (!(f = pickone("\nSecond line: ", b)) || prim1(f, b, &q) < 0) return;
-        if (p.arc || q.arc || !isect(&p, &q, o, 3)) { pr("\nLines are parallel."); return; }
-        if (getpt("\nEnter dimension line arc location: ", o, l) != G_PT) return;
-        r = hyp(l[0] - o[0], l[1] - o[1]);
-        t0 = ang(a[0] - o[0], a[1] - o[1]); t1 = ang(b[0] - o[0], b[1] - o[1]);
-        tl = ang(l[0] - o[0], l[1] - o[1]);
-        da = norm(t1 - t0);
-        if (da > 180.0) { g = t0; t0 = t1; t1 = g; da = 360.0 - da; }
-        if (!inarc(tl, t0, da)) {               /* one of the other three angles */
-                if (inarc(tl, t0 + 180.0, da)) t0 = norm(t0 + 180.0);
-                else if (inarc(tl, t0 + da, 180.0 - da)) { t0 = norm(t0 + da); da = 180.0 - da; }
-                else { t0 = norm(t0 + da + 180.0); da = 180.0 - da; }
-        }
-        fmtd(n, da, 0);
-        scpy(tx, n, 20);
-        scpy(tx + slen(tx), "%%d", 4);
-        pr("\nDimension text <%s>: ", tx);
-        if (getln("", I_STR, (double *) 0, (double *) 0) == G_CAN) return;
-        if (ibuf[0]) scpy(tx, ibuf, 60);
-        if (r <= 0.0) return;
-        g = DEG((dimtxt * dimscale * 1.6) / r);
-        if (g * 2.0 < da) {
-                if ((e = mkarc(o[0], o[1], r, t0, da / 2.0 - g)) != 0) e_show(e);
-                if ((e = mkarc(o[0], o[1], r, t0 + da / 2.0 + g, da / 2.0 - g)) != 0) e_show(e);
-                g = 0.0;
-        } else {
-                if ((e = mkarc(o[0], o[1], r, t0, da)) != 0) e_show(e);
-                g = dimtxt * dimscale * 2.0;
-        }
-        arrow(o[0] + r * cos(RAD(t0)), o[1] + r * sin(RAD(t0)), t0 - 90.0);
-        arrow(o[0] + r * cos(RAD(t0 + da)), o[1] + r * sin(RAD(t0 + da)), t0 + da + 90.0);
-        t0 = RAD(t0 + da / 2.0);
-        if ((e = dtx(o[0] + (r + g) * cos(t0), o[1] + (r + g) * sin(t0), tx, 4)) != 0) e_show(e);
-}
-
-static void dimlea()
-{
-        double a[3], b[3], w;
-        int n = 0;
-        ENT *e;
-
-        if (getpt("\nLeader start: ", (double *) 0, a) != G_PT) return;
-        while (getpt("\nTo point: ", a, b) == G_PT) {
-                if (!n++) arrow(a[0], a[1], ang(a[0] - b[0], a[1] - b[1]));
-                w = b[0] - a[0];
-                dl_(a[0], a[1], b[0], b[1]);
-                a[0] = b[0]; a[1] = b[1];
-        }
-        if (!n || cancelled) return;
-        if (getln("\nDimension text: ", I_STR, (double *) 0, (double *) 0) != G_STR) return;
-        w = w < 0.0 ? -dimasz * dimscale : dimasz * dimscale;
-        dl_(a[0], a[1], a[0] + w, a[1]);
-        if ((e = dtx(a[0] + w * 1.5, a[1], ibuf, w < 0.0 ? 2 : 0)) != 0) e_show(e);
-}
-
-extern int setvar(char *n);
-static void dim(int one)
-{
-        int k;
-
-        for (;;) {
-                k = getln("\nDim: ", 0, (double *) 0, (double *) 0);
-                if (k == G_CAN) return;
-                if (k == G_NUL) { if (one) return; continue; }
-                u_new();                        /* U: one dimension */
-                switch (kw("HORizontal VERtical ALIgned ROTated RADius DIAmeter ANGular LEAder CENter EXIT REDraw UNDo")) {
-                case 1: dimlin(1); break;
-                case 2: dimlin(2); break;
-                case 3: dimlin(3); break;
-                case 4: dimlin(4); break;
-                case 5: dimrad(0); break;
-                case 6: dimrad(1); break;
-                case 7: dimang(); break;
-                case 8: dimlea(); break;
-                case 9: dimcen(); break;
-                case 10: return;
-                case 11: v_redraw(); break;
-                case 12: u_step(-1); break;
-                default: if (!setvar(ibuf)) pr("\nUnknown command.");
-                }
-                cancelled = 0;
-                if (one) return;
-        }
-}
-void c_dim() { dim(0); }
-void c_dim1() { dim(1); }

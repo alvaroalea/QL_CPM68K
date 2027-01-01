@@ -48,9 +48,13 @@ ents = b''.join([
     ent(17, struct.pack('<I', 0)),
     ent(14, w(0) + d(8, 2, 2, 2, math.pi / 2), 0, 7),
     ent(14, w(0) + d(0, 9) + w(3, 2) + d(1.5, 1.5), 0, 16 | 32 | 64 | 128),
+    ent(23, w(1) + d(10, -2, 0, 5, -2) + txt('<> mm') + d(0, 0, 0, 10, 0, 0), 1, 4 | 8 | 16),
+    ent(23, w(0) + d(10, 9, 0, 5, 9, 1)),                              # not as it should be: only its block
 ])
 blk = ent(12, d(1, 1)) + ent(1, d(1, 1, 2, 1)) + ent(3, d(1.5, 1, 0.25)) + ent(13, b'')
-tabs = [(37, [rec(37, 0x40, 'BOLT', struct.pack('<I', 0x40000000))]),
+dim = len(blk)
+blk += ent(12, d(0, 0)) + ent(1, d(0, -2, 10, -2)) + ent(7, d(4, -1.8, 0.4) + txt('10 mm')) + ent(13, b'')
+tabs = [(37, [rec(37, 0x40, 'BOLT', struct.pack('<I', 0x40000000)), rec(37, 0x41, '*D0', struct.pack('<I', 0x40000000 | dim))]),
         (37, [rec(37, 0x40, '0', w(7, 0)), rec(37, 0x40, 'NOTES', w(1, 1))]),
         (194, [rec(194, 0, 'STANDARD', d(0, 1, 0) + b'\0' + d(0.2) + b'txt')]),
         (187, [rec(187, 0x40, 'CONTINUOUS', b''), rec(187, 0x40, 'CENTER', b'')]),

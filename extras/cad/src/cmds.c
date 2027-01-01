@@ -4,27 +4,9 @@
  * cmds.c - view, settings, inquiry and files; the table of commands; the main menu */
 #include "cad.h"
 
-char dwgname[20];
+char dwgname[FNLEN];
 int quitting;
 int luprec = 4, auprec;
-
-/* NAME.EXT, in capitals; ext only if it has none */
-char *addext(char *name, char *ext)
-{
-        static char b[24];
-        char *p = b, *s = name;
-        int n = 0, dot = 0;
-
-        if (s[0] && s[1] == ':') { *p++ = *s++; *p++ = *s++; }
-        for (; *s && p < b + 18; s++) {
-                if (*s == '.') { dot = 1; n = 0; *p++ = *s; }
-                else if (n < (dot ? 3 : 8)) { *p++ = *s; n++; }
-        }
-        *p = 0;
-        if (!dot) scpy(p, ext, 5);
-        upper(b);
-        return b;
-}
 
 /* ---- view */
 static double zst[10][3];       /* ZOOM P */
@@ -324,6 +306,18 @@ void c_limits()
         modified = 1;
 }
 
+void c_base()
+{
+        double p[3];
+
+        pr("Base point <%f,", insbase[0]);
+        pr("%f,", insbase[1]);
+        pr("%f>: ", insbase[2]);
+        if (getpt("", (double *) 0, p) != G_PT) return;
+        bcopy_((char *) insbase, (char *) p, 24L);
+        modified = 1;
+}
+
 void c_units()
 {
         int v = luprec;
@@ -574,14 +568,13 @@ void c_style()
 }
 
 /* ---- SETVAR */
-extern double filrad, chama, chamb, dimtxt, dimasz, dimexo, dimexe, dimscale;
+extern double filrad, chama, chamb;
 static struct { char *n; int *i; double *d; } svar[] = {
         { "APERTURE", &aperture, 0 }, { "PICKBOX", &pickbox, 0 }, { "OSMODE", &osmode, 0 }, { "COORDS", &coords, 0 },
         { "ORTHOMODE", &ortho, 0 }, { "SNAPMODE", &snap, 0 }, { "GRIDMODE", &grid, 0 }, { "FILLMODE", &fill, 0 },
         { "QTEXTMODE", &qtext, 0 }, { "BLIPMODE", &blips, 0 }, { "LUPREC", &luprec, 0 }, { "AUPREC", &auprec, 0 },
         { "TEXTSIZE", 0, &textsz }, { "FILLETRAD", 0, &filrad }, { "CHAMFERA", 0, &chama }, { "CHAMFERB", 0, &chamb },
-        { "DIMTXT", 0, &dimtxt }, { "DIMASZ", 0, &dimasz }, { "DIMEXO", 0, &dimexo }, { "DIMEXE", 0, &dimexe },
-        { "DIMSCALE", 0, &dimscale }, { "VIEWSCALE", 0, &vsc }, { 0, 0, 0 } };
+        { "ATTMODE", &attmode, 0 }, { "ATTREQ", &attreq, 0 }, { "VIEWSCALE", 0, &vsc }, { 0, 0, 0 } };
 
 int setvar(char *n)
 {
@@ -589,7 +582,7 @@ int setvar(char *n)
         double d;
 
         for (i = 0; svar[i].n; i++) if (!scmpi(n, svar[i].n)) break;
-        if (!svar[i].n) return 0;
+        if (!svar[i].n) return dm_var(n);
         if (svar[i].i) {
                 v = *svar[i].i;
                 pr("\nNew value for %s <%d>: ", svar[i].n, v);
@@ -619,6 +612,7 @@ void c_setvar()
                 if (svar[i].i) pr("%d", *svar[i].i); else pr("%f", *svar[i].d);
                 u_more();
         }
+        dm_list();
 }
 
 /* ---- inquiry */
@@ -629,7 +623,8 @@ static void ppt(char *s, double *p)
 }
 
 static char *tname[] = { "", "POINT", "LINE", "CIRCLE", "ARC", "TEXT", "SOLID", "3DFACE", "POLYLINE",
-        "BLOCK REFERENCE", "HATCH", "" };
+        "BLOCK REFERENCE", "HATCH", "", "ATTRIBUTE DEFINITION", "ATTRIBUTE",
+        "DIMENSION" };
 
 static double plen, parea;
 /* length and area (closed by a line) of the outline of e */
@@ -659,7 +654,7 @@ static void outline(ENT *e)
                 }
                 plen += l;
         }
-        if (n) s += x * y0 - x0 * y;
+        if (n && e->type != T_HATCH) s += x * y0 - x0 * y;      /* (each loop of a hatch is closed) */
         parea = fabs(s) / 2.0;
 }
 
@@ -667,6 +662,7 @@ static void list1(ENT *e)
 {
         double *d = D(e);
         VERT *v;
+        ENT *a;
         int k;
 
         pr("\n          %s", tname[e->type]);
@@ -693,6 +689,9 @@ static void list1(ENT *e)
                         pr("\n          area   %f", PI * d[3] * d[3]);
                 }
                 break;
+        case T_ATTDEF:
+                pr("\n           tag   %s", att_tag(e));
+                pr("\n        prompt   %s", att_prm(e));
         case T_TEXT:
                 pr("\n   Style = %s", style[e->sty].name);
                 ppt("   start point,", d);
@@ -722,9 +721,26 @@ static void list1(ENT *e)
                 pr("  Y scale %f", d[4]);
                 pr("\nrotation angle   %a", d[6]);
                 if (e->b > 1 || e->c > 1) pr("\n   %d columns, %d rows", e->b, e->c);
+                for (k = 0; (a = att_nth(e, k)) != 0 && !cancelled; k++) {
+                        u_more();
+                        pr("\n   %s = ", att_tag(a));
+                        pr("%s", (char *) (D(a) + 9));
+                }
+                break;
+        case T_DIM:
+                k = e->b & 7;
+                pr("\n   type: %s", k == 0 ? "horizontal, vertical or rotated" : k == 1 ? "aligned" : k == 2 || k == 5 ? "angular"
+                        : k == 3 ? "diameter" : k == 4 ? "radius" : "ordinate");
+                ppt("  defining point,", d); u_more();
+                if (k < 3 || k > 4) { ppt("  1st extension  defining point,", d + 4); u_more(); ppt("  2nd extension  defining point,", d + 6); u_more(); }
+                if (k > 1 && k < 6) { ppt("  defining point,", d + 8); u_more(); }
+                ppt("  text position,", d + 2);
+                if (!k) pr("\n   rotation angle   %a", d[12]);
+                pr("\n   text   %s", *(char *) (d + 14) ? (char *) (d + 14) : "<>");
                 break;
         case T_HATCH:
-                pr("\n   Pattern %s, %d points", hpat[e->b], e->a);
+                pr("\n   Pattern %s, %d points", e->b ? HP(e)->name : "SOLID", e->a);
+                if (e->b) pr("\n   scale %f, angle %a", HP(e)->sc, HP(e)->ang);
                 break;
         }
         u_more();
@@ -816,6 +832,7 @@ void c_status()
                 pr("\nDrawing uses          X:  %f  %f", b[0], b[2]);
                 pr("\n                      Y:  %f  %f", b[1], b[3]);
         }
+        pr("\nInsertion base is     X:  %f  Y:  %f", insbase[0], insbase[1]);
         pr("\nView centre           X:  %f  Y:  %f", vcx, vcy);
         pr("\nSnap resolution is    X:  %f  Y:  %f", snapsp[0], snapsp[1]);
         pr("\nGrid spacing is       X:  %f  Y:  %f", gridsp[0], gridsp[1]);
@@ -827,12 +844,15 @@ void c_status()
         pr("  Ortho %s  Qtext %s", ortho ? "on" : "off", qtext ? "on" : "off");
         pr("  Snap %s", snap ? "on" : "off");
         pr("\nFree memory: %l bytes.   Display list %s", freemem(), dlfull ? "full" : "ok");
+        pr("\nAt most: %d blocks, %d layers, %d styles, %d views,", MAXBLK, MAXLAY, MAXSTY, MAXVIEW - 1);
+        pr("\n         %d objects selected, %d segments to TRIM or HATCH, %d points in a hatch,\n         %d vertices in a PLINE",
+                MAXSEL, MAXPB, h_max(), MAXPV);
 }
 
 /* ---- files */
 void c_files()
 {
-        char dta[64], n[24], m[24];
+        char n[FNLEN], m[FNLEN], *spec;
         int k = 0, i;
 
         u_text();
@@ -843,29 +863,27 @@ void c_files()
                 if (getint("\nEnter selection (0 to 4) <0>: ", &k) == G_CAN) return;
                 switch (k) {
                 case 0: return;
-                case 1: scpy(n, "*.D*", 24); break;
-                case 2: if (getstr("\nEnter file search specification: ", n, 24) != G_STR) continue; break;
+                case 1: spec = 0; break;
+                case 2: if (getstr("\nEnter file search specification: ", n, FNLEN) != G_STR) continue; spec = n; break;
                 case 3:
-                        if (getstr("\nEnter file name: ", n, 24) != G_STR) continue;
+                        if (getstr("\nEnter file name: ", n, FNLEN) != G_STR) continue;
                         dos_delete(n);
                         pr(DOS_ERR ? "\nCannot delete it." : "\n1 file deleted.");
                         continue;
                 case 4:
-                        if (getstr("\nEnter current filename: ", n, 24) != G_STR) continue;
-                        if (getstr("\nEnter new filename: ", m, 24) != G_STR) continue;
+                        if (getstr("\nEnter current filename: ", n, FNLEN) != G_STR) continue;
+                        if (getstr("\nEnter new filename: ", m, FNLEN) != G_STR) continue;
                         dos_rename(n, m);
                         pr(DOS_ERR ? "\nCannot rename it." : "\nFile renamed.");
                         continue;
                 default: continue;
                 }
-                upper(n);
-                dos_sdta(dta);
                 pr("\n");
-                for (i = 0, dos_sfirst(n, 0); !DOS_ERR; dos_snext()) {
-                        for (k = slen(dta + 30); k < 13; k++) dta[30 + k] = ' ';
-                        dta[43] = 0;
-                        pr("%s   ", dta + 30);
-                        if (!(++i % (COLS / 16))) { pr("\n"); u_more(); if (cancelled) return; }
+                i = 0;
+                for (k = sys_dir(spec, m); k; k = sys_next(m)) {
+                        pr("%s", m);
+                        for (k = slen(m); k < sys_dirw + 3; k++) pr(" ");
+                        if (!(++i % (COLS / (sys_dirw + 3)))) { pr("\n"); u_more(); if (cancelled) return; }
                 }
                 pr("\n%d files", i);
         }
@@ -880,16 +898,16 @@ static int save(char *name)
 
 static int dosave()
 {
-        char n[24];
+        char n[FNLEN];
         int k;
 
         if (dwgname[0]) pr("\nFile name <%s>: ", dwgname); else pr("\nFile name: ");
-        k = getstr("", n, 24);
+        k = getstr("", n, FNLEN);
         if (k == G_CAN || (k == G_NUL && !dwgname[0])) return 0;
-        scpy(n, addext(k == G_NUL ? dwgname : n, ".DXF"), 24);
-        if (!scmp(n + slen(n) - 4, ".DWG")) { pr("\nDrawings are saved as DXF."); scpy(n + slen(n) - 4, ".DXF", 5); }
+        scpy(n, addext(k == G_NUL ? dwgname : n, ".DXF"), FNLEN);
+        if (isext(n, ".DWG")) { pr("\nDrawings are saved as DXF."); chgext(n, ".DXF"); }
         if (!save(n)) return 0;
-        scpy(dwgname, n, 20);
+        scpy(dwgname, n, FNLEN);
         modified = 0;
         return 1;
 }
@@ -913,11 +931,12 @@ static void newdwg()
         db_new();
         lim[0] = lim[1] = 0.0; lim[2] = 12.0; lim[3] = 9.0;
         snap = grid = ortho = qtext = osmode = 0;
-        fill = blips = 1;
+        fill = blips = attmode = attreq = 1;
         snapsp[0] = snapsp[1] = 1.0;
         gridsp[0] = gridsp[1] = 0.0;
         textsz = 0.2;
         nzst = 0;
+        insbase[0] = insbase[1] = insbase[2] = 0.0;
         lastpt[0] = lastpt[1] = lastpt[2] = 0.0;
         v_dir(0.0, 0.0, 1.0);
         zbox(lim[0], lim[1], lim[2], lim[3]);
@@ -926,35 +945,28 @@ static void newdwg()
 /* NAME.DXF, and if there is not one, NAME.DWG */
 static int opendwg(char *name)
 {
-        int k, dwg, dot = 0;
-        char *p;
+        int k, dwg;
 
         newdwg();
-        for (p = name; *p; p++) if (*p == '.') dot = 1;
-        scpy(dwgname, addext(name, ".DXF"), 20);
-        dwg = !scmp(dwgname + slen(dwgname) - 4, ".DWG");
-        if (!dot) {
+        scpy(dwgname, addext(name, ".DXF"), FNLEN);
+        dwg = isext(dwgname, ".DWG");
+        if (!hasext(name)) {
                 if (f_open(dwgname)) f_close_r();
                 else {
-                        scpy(dwgname, addext(name, ".DWG"), 20);
+                        scpy(dwgname, addext(name, ".DWG"), FNLEN);
                         if (f_open(dwgname)) { f_close_r(); dwg = 1; }
-                        else scpy(dwgname, addext(name, ".DXF"), 20);
+                        else scpy(dwgname, addext(name, ".DXF"), FNLEN);
                 }
         }
         if (!f_open(dwgname)) { pr("\n** Cannot find %s **", dwgname); dwgname[0] = 0; return 0; }
         f_close_r();
+        sys_where(dwgname);                     /* SAVE leaves it in the same disk */
         pr("\nLoading %s ...", dwgname);
         k = dwg ? dwg_load(dwgname) : dxf_load(dwgname, 0);
         if (!k) { dwgname[0] = 0; return 0; }
         if (dwg) {
-                scpy(dwgname + slen(dwgname) - 4, ".DXF", 5);
+                chgext(dwgname, ".DXF");
                 pr("\nSAVE will write it as %s.", dwgname);
-        }
-        if (f_drv) {                            /* SAVE leaves it in the same disk */
-                char b[24];
-                b[0] = '@' + f_drv; b[1] = ':';
-                scpy(b + 2, dwgname, 16);
-                scpy(dwgname, b, 20);
         }
         if (vsc == 0.0) { vsc = 1.0; if (!cancelled) {
                 zoomall(1);                     /* (the limits of a DWG are not read) */
@@ -977,13 +989,13 @@ void c_new()
 
 void c_dxfout()
 {
-        char n[24];
+        char n[FNLEN];
         int k;
 
         if (dwgname[0]) pr("File name <%s>: ", dwgname); else pr("File name: ");
-        k = getstr("", n, 24);
+        k = getstr("", n, FNLEN);
         if (k == G_CAN || (k == G_NUL && !dwgname[0])) return;
-        scpy(n, addext(k == G_NUL ? dwgname : n, ".DXF"), 24);
+        scpy(n, addext(k == G_NUL ? dwgname : n, ".DXF"), FNLEN);
         if (!scmp(n + slen(n) - 4, ".DWG")) { pr("\nDrawings are saved as DXF."); return; }
         save(n);
 }
@@ -991,15 +1003,15 @@ void c_dxfout()
 /* into an empty drawing it is all of it; else, its entities */
 void c_dxfin()
 {
-        char n[24];
+        char n[FNLEN];
 
-        if (getstr("File name: ", n, 24) != G_STR) return;
+        if (getstr("File name: ", n, FNLEN) != G_STR) return;
         if (!first()) {
                 if (!opendwg(n)) { dwgname[0] = 0; }
                 u_graph();
                 v_regen();
         } else {
-                scpy(n, addext(n, ".DXF"), 24);
+                scpy(n, addext(n, ".DXF"), FNLEN);
                 if (!dxf_load(n, 1)) pr("\nCan't open file %s.", n);
         }
         u_status();
@@ -1007,9 +1019,9 @@ void c_dxfin()
 
 void c_script()
 {
-        char n[24];
+        char n[FNLEN];
 
-        if (getstr("Script file: ", n, 24) != G_STR) return;
+        if (getstr("Script file: ", n, FNLEN) != G_STR) return;
         if (!script_open(addext(n, ".SCR"))) pr("\nCan't open file %s.", addext(n, ".SCR"));
 }
 
@@ -1044,7 +1056,8 @@ void c_undo()
 
 /* ---- the commands */
 extern void c_point(), c_line(), c_circle(), c_arc(), c_pline(), c_donut(), c_polygon(), c_ellipse(), c_solid(),
-        c_trace(), c_text(), c_hatch(), c_block(), c_insert(), c_minsert(), c_dim(), c_dim1();
+        c_trace(), c_text(), c_hatch(), c_block(), c_wblock(), c_insert(), c_minsert(), c_dim(), c_dim1();
+extern void c_attdef(), c_attdisp(), c_attedit(), c_attext();
 extern void c_erase(), c_oops(), c_move(), c_copy(), c_rotate(), c_scale(), c_mirror(), c_stretch(), c_array(),
         c_break(), c_trim(), c_extend(), c_fillet(), c_chamfer(), c_offset(), c_explode(), c_divide(), c_measure(),
         c_chprop(), c_change(), c_pedit(), c_plot();
@@ -1053,7 +1066,8 @@ void c_help();
 /* f: 1 it can be transparent; 2 an alias: not in HELP */
 static struct { char *n; void (*f)(); int fl; } cmds[] = {
         { "APERTURE", c_aperture, 0 }, { "ARC", c_arc, 0 }, { "AREA", c_area, 0 }, { "ARRAY", c_array, 0 },
-        { "BLIPMODE", c_blipmode, 0 }, { "BLOCK", c_block, 0 }, { "BREAK", c_break, 0 }, { "CHAMFER", c_chamfer, 0 },
+        { "ATTDEF", c_attdef, 0 }, { "ATTDISP", c_attdisp, 0 }, { "ATTEDIT", c_attedit, 0 }, { "ATTEXT", c_attext, 0 },
+        { "BASE", c_base, 0 }, { "BLIPMODE", c_blipmode, 0 }, { "BLOCK", c_block, 0 }, { "BREAK", c_break, 0 }, { "CHAMFER", c_chamfer, 0 },
         { "CHANGE", c_change, 0 }, { "CHPROP", c_chprop, 0 }, { "CIRCLE", c_circle, 0 }, { "COLOR", c_color, 0 },
         { "COPY", c_copy, 0 }, { "DBLIST", c_dblist, 0 }, { "DELAY", c_delay, 0 }, { "DIM", c_dim, 0 },
         { "DIM1", c_dim1, 0 }, { "DIST", c_dist, 0 }, { "DIVIDE", c_divide, 0 }, { "DONUT", c_donut, 0 },
@@ -1072,7 +1086,7 @@ static struct { char *n; void (*f)(); int fl; } cmds[] = {
         { "SOLID", c_solid, 0 }, { "STATUS", c_status, 0 }, { "STRETCH", c_stretch, 0 }, { "STYLE", c_style, 0 },
         { "TEXT", c_text, 0 }, { "TRACE", c_trace, 0 }, { "TRIM", c_trim, 0 }, { "U", c_u, 0 },
         { "UNDO", c_undo, 0 }, { "UNITS", c_units, 0 }, { "VIEW", c_view, 1 }, { "VPOINT", c_vpoint, 0 },
-        { "ZOOM", c_zoom, 1 },
+        { "WBLOCK", c_wblock, 0 }, { "ZOOM", c_zoom, 1 },
         { "A", c_arc, 2 }, { "C", c_circle, 2 }, { "CP", c_copy, 2 }, { "DOUGHNUT", c_donut, 2 }, { "E", c_erase, 2 },
         { "L", c_line, 2 }, { "LA", c_layer, 2 }, { "M", c_move, 2 }, { "P", c_pan, 3 }, { "PL", c_pline, 2 },
         { "R", c_redraw, 3 }, { "Z", c_zoom, 3 }, { "?", c_help, 3 }, { 0, 0, 0 } };
@@ -1115,6 +1129,9 @@ int docmd(char *name)
                 return 1;
         }
         scpy(lastcmd, n, 14);
+        if (freemem() < 40000L && scmp(n, "U") && scmp(n, "UNDO") && scmp(n, "REDO") && scmp(n, "OOPS")
+            && db_pack(freemem() / 4 + 500) && !packed++)
+                pr("\nLittle memory: what is erased goes away, and U can only undo the last commands.");
         u_new();
         pr(" ");
         (*cmds[i].f)();
@@ -1147,12 +1164,12 @@ static void editor()
 static char prompt1[] = "\nEnter NAME of drawing: ";
 static void mainmenu()
 {
-        char n[24];
+        char n[FNLEN];
         int k;
 
         for (;;) {
                 cancelled = 0;
-                pr("\n\n\n\n        C A D  -  2D drawing for CP/M-68K on the Sinclair QL\n\nMain Menu\n");
+                pr("\n\n\n\n    Alea's C A D  -  2D drawing for the Sinclair QL (%s edition)\n      (C) 2026 Alvaro Alea.\n\nMain Menu\n", sys_os);
                 pr("\n    0.  Exit\n    1.  Begin a NEW drawing\n    2.  Edit an EXISTING drawing");
                 pr("\n    6.  File Utilities\n");
                 k = -1;
@@ -1160,17 +1177,17 @@ static void mainmenu()
                 switch (k) {
                 case 0: return;
                 case 1:
-                        k = getstr(prompt1, n, 24);
+                        k = getstr(prompt1, n, FNLEN);
                         if (k == G_CAN) continue;
                         newdwg();
                         dwgname[0] = 0;
-                        if (k == G_STR) scpy(dwgname, addext(n, ".DXF"), 20);
+                        if (k == G_STR) scpy(dwgname, addext(n, ".DXF"), FNLEN);
                         editor();
                         u_fresh();
                         break;
                 case 2:
                         if (dwgname[0]) pr("\nEnter NAME of drawing <%s>: ", dwgname); else pr(prompt1);
-                        k = getstr("", n, 24);
+                        k = getstr("", n, FNLEN);
                         if (k == G_CAN || (k == G_NUL && !dwgname[0])) continue;
                         if (opendwg(k == G_NUL ? dwgname : n)) { editor(); u_fresh(); }
                         break;
@@ -1179,46 +1196,20 @@ static void mainmenu()
         }
 }
 
-int main(int argc, char *bp)
+int main(int argc, char *arg)
 {
-        static char fcb[36];
-        char n[24], *p = bp + 0x81;
-        int k;
+        char n[FNLEN];
 
-        k = m_ok();
-        if (k == 0) { con_puts("CAD needs a newer BIOS: start CP/M from the current cpm68k_boot.img.\r\n$"); return 1; }
-        if (k == 2) { con_puts("CAD cannot run inside GEM.\r\n$"); return 1; }
-        progdrv = bp[0x24];
-        if (progdrv < 0 || progdrv > 16) progdrv = 0;
-        for (k = 0; k < 11; k++) fcb[k + 1] = "MOUSE   SYS"[k];
-        fcb[0] = progdrv;
-        m_guard();
-        if (!m_load(fcb)) {
-                fcb[0] = -1;
-                m_load(fcb);
-        }
-        if (memtop - bigbuf < 90000L) {         /* the list, a copy of the screen, the fonts */
-                m_end();
-                con_puts("CAD needs more memory: a TPA of 440K at least.\r\n$");
-                return 1;
-        }
-        k_mode(1);
+        if (!sys_init(arg, n)) return 1;
         v_open();
         v_init();
         u_fresh();
         newdwg();
         v_loadshx(&style[0]);
-        if (!style[0].shx || !v_fontok()) pr("SIMPLEX.SHX is not here: there will be no texts.\n");
-        for (k = 0; (*p == ' ' || *p == '\t'); p++) ;
-        while (*p > ' ' && k < 20) n[k++] = *p++;
-        n[k] = 0;
-        if (k && p <= bp + 0x81 + (uc) bp[0x80]) {
-                if (opendwg(n)) { editor(); u_fresh(); }
-        }
+        if (!style[0].shx || !v_fontok()) pr("%s is not here: there will be no texts.\n", addext("SIMPLEX", ".SHX"));
+        if (n[0] && opendwg(n)) { editor(); u_fresh(); }
         mainmenu();
         v_close();
-        k_mode(0);
-        m_end();
-        con_reset();
+        sys_end();
         return 0;
 }

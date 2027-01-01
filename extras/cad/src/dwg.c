@@ -15,8 +15,9 @@
 
 static uc *dw, *dp, *de;        /* the file; the entity: where it goes, its end */
 static int dbad, dnflat, dcnt, dover;
-static int lmap[256], smap[32];
+static int lmap[256], smap[64];
 static int *bmap;
+int *dwbm;
 static int dnl, dns, dnb;
 
 static int d_w(uc *p) { return p[0] | p[1] << 8; }
@@ -92,13 +93,16 @@ static int d_end()
         return !dover && dp == de;
 }
 
+static void d_p3(double *v) { v[0] = rd_(); v[1] = rd_(); rd_(); }      /* a point; its z is not used */
+
 /* the entities from p to end, or to ENDBLK. 0 = no memory */
 static int d_ents(uc *p, uc *end, double *base)
 {
-        ENT *e, *pl = 0;
-        double *d, z, v[12];
+        ENT *e, *a, *b, *pl = 0, *ins = 0;
+        long len;
+        double *d, z, v[12], dz, ta;
         VERT *w;
-        int t, f, op, lay, col, lt, i, n, k;
+        int t, f, op, lay, col, lt, i, n, k, k_ = 0;
         double pw0 = 0.0, pw1 = 0.0;
         static char s[258], tag[258];
 
@@ -112,7 +116,9 @@ static int d_ents(uc *p, uc *end, double *base)
                 if (!(++dcnt & 63) && u_key()) return 1;
                 if (pl && t != 20) pl = 0;
                 if (t == 12) { base[0] = rd_(); base[1] = rd_(); continue; }
-                if (t == 17 || t == 15 || t == 24) continue;    /* SEQEND, ATTDEF, VIEWPORT */
+                if (t != 16) ins = 0;
+                if (t == 17 || t == 24) continue;       /* SEQEND, VIEWPORT */
+                if (t == 15) { dbad++; continue; }      /* (ATTDEF: how it is written is not known) */
                 lay = lay >= 0 && lay < dnl ? lmap[lay] : 0;
                 col = f & 1 ? rb_() : 0;
                 if (col == 0 && f & 1) col = 255;
@@ -159,7 +165,8 @@ static int d_ents(uc *p, uc *end, double *base)
                                 rs_(tag, 256);
                                 i = rb_();
                                 if (op & 1) rw_();
-                                if (i & 1) continue;    /* invisible */
+                                if (i & 1 && !ins) continue;    /* invisible */
+                                k_ = i & 15;
                                 op = op >> 1 & 0x7FFF;
                         }
                         if (op & 1) v[3] = DEG(rd_());
@@ -179,6 +186,14 @@ static int d_ents(uc *p, uc *end, double *base)
                         e->a = i; e->b = n;
                         e->sty = k < dns ? smap[k] : 0;
                         scpy((char *) (d + 9), s, 256);
+                        if (t == 16 && ins) {           /* it goes inside its INSERT */
+                                e->lay = lay; e->col = col; e->lt = lt; e->c = k_;
+                                e_drop(e);
+                                tag[31] = 0;
+                                if (!(a = att_mk(e, T_ATTRIB, s, tag, ""))) return 0;
+                                ins->size += a->size;
+                                continue;
+                        }
                         break;
                 case 14:                                /* INSERT */
                         k = rw_();
@@ -198,10 +213,44 @@ static int d_ents(uc *p, uc *end, double *base)
                         d[0] = v[0]; d[1] = v[1]; d[2] = z;
                         d[3] = v[2]; d[4] = v[3]; d[5] = v[4]; d[6] = norm(v[5]); d[7] = v[6]; d[8] = v[7];
                         e->a = bmap[k]; e->b = i; e->c = n;
+                        ins = e;
                         break;
                 case 23:                                /* DIMENSION: its picture is a block */
                         k = rw_();
                         if (dover || k < 0 || k >= dnb || bmap[k] < 0) goto bad;
+                        bzero_((char *) v, (long) sizeof(v));
+                        dz = 0.0;
+                        d_p3(v); v[2] = rd_(); v[3] = rd_();
+                        if (op & 1) { rd_(); rd_(); }
+                        i = op & 2 ? rb_() : 0;
+                        s[0] = 0;
+                        if (op & 4) rs_(s, 256);
+                        if (op & 8) d_p3(v + 4);
+                        if (op & 16) d_p3(v + 6);
+                        if (op & 32) d_p3(v + 8);
+                        if (op & 64) { v[10] = rd_(); v[11] = rd_(); }
+                        if (op & 128) dz = rd_();
+                        ta = op & 256 ? DEG(rd_()) : 0.0;
+                        if (op & 512) rd_();
+                        if (op & 1024) rd_();
+                        if (d_end()) {
+                                b = block[bmap[k]].e;
+                                if (!(e = dm_new(i & ~32, s))) return 0;
+                                bcopy_((char *) D(e), (char *) v, 96L);
+                                D(e)[12] = norm(ta); D(e)[13] = dz;
+                                if (!b) {               /* (inside a block that comes before) */
+                                        if ((i & 7) < 6) dm_regen(e);
+                                        break;
+                                }
+                                len = (char *) NEXT(b) - (char *) (D(b) + 3);
+                                if (!room(len)) { pr("\n** Out of memory **"); return 0; }
+                                bcopy_(aend, (char *) (D(b) + 3), len);
+                                aend += len; e->size += len;
+                                b->type = T_DEAD;
+                                block[bmap[k]].e = 0;
+                                break;
+                        }
+                        /* it is not as expected: only its picture */
                         if (!(e = e_new(T_INSERT, 72L))) return 0;
                         D(e)[3] = D(e)[4] = D(e)[5] = 1.0;
                         e->a = bmap[k];
@@ -231,7 +280,7 @@ static int d_ents(uc *p, uc *end, double *base)
                         if (op & 16) rd_();
                         if (dover || dp != de) { e_drop(pl); pl = 0; goto bad; }
                         if (i & 16) continue;           /* control point */
-                        if (aend + sizeof(VERT) > atop) { pr("\n** Out of memory **"); return 0; }
+                        if (!room((long) sizeof(VERT))) { pr("\n** Out of memory **"); return 0; }
                         w = (VERT *) aend;
                         w->x = v[0]; w->y = v[1]; w->z = f & 4 ? z : v[8]; w->bu = v[4]; w->w0 = v[2]; w->w1 = v[3];
                         aend += sizeof(VERT);
@@ -256,13 +305,14 @@ int dwg_load(char *name)
         char nm[34];
         ENT *e, *b;
         double v[3], base[3];
-        char *top = atop;
+        char *top;
         LAYER *l;
-        static int bm[MAXBLK * 2];
 
         if (!f_open(name)) return 0;
         db_new();
         u_new();
+        v_dlfree();                             /* (all: the list is not in use) */
+        top = atop;
         dw = (uc *) aend;                       /* over the free memory, and then to its top */
         for (len = 0; ; len += n) {
                 if ((char *) dw + len + 16384 > atop) { f_close_r(); pr("\n** Out of memory **"); return 0; }
@@ -295,7 +345,7 @@ int dwg_load(char *name)
         }
         if (rs[0] < 37 || rs[1] < 37 || rs[2] < 130 || rs[4] < 115) goto broken;
         dbad = dnflat = dcnt = 0;
-        bmap = bm;
+        bmap = dwbm;
         ltb = tb[3]; ltr = rs[3]; ltc = rn_[3];
         dnl = rn_[1] > 256 ? 256 : rn_[1];
         for (i = 0; i < dnl; i++) {
@@ -310,7 +360,7 @@ int dwg_load(char *name)
                 k = d_lt(d_w(r + 35));
                 l->lt = k ? k : 1;
         }
-        dns = rn_[2] > 32 ? 32 : rn_[2];
+        dns = rn_[2] > 64 ? 64 : rn_[2];
         for (i = 0; i < dns; i++) {
                 r = tb[2] + (long) i * rs[2];
                 d_name(nm, r);

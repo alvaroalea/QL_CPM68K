@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Alvaro Alea
 """
-build.py - CAD.68K and its CP/M disk (B:), build/cad/cad.img
+build.py - CAD.68K and its CP/M disk (B:), build/cad.img (in QL_CPM68K, build/cad/cad.img).
+The drawing of the QL is in another disk, cadql.img
 
-The program is C (c68) and 68000 (vasm), built with gem/tools/mkgem.py. The mouse
-drivers are the ones of GEM (gem/src/mouse). Everything in samples/ goes to the disk.
+The program is C (c68) and 68000 (vasm), built with gem/tools/mkgem.py of QL_CPM68K
+(cpm68k.py finds it). The mouse drivers are the ones of GEM (gem/src/mouse).
+Everything in samples/ goes to the disks.
 """
 import math
 import os
@@ -14,12 +16,12 @@ import shutil
 import subprocess
 import sys
 
+from cpm68k import OUT, TOP
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAD = os.path.dirname(HERE)
-TOP = os.path.dirname(os.path.dirname(CAD))
 SRC = os.path.join(CAD, 'src')
 GEM = os.path.join(TOP, 'gem')
-OUT = os.path.join(TOP, 'build', 'cad')
 sys.path.insert(0, os.path.join(GEM, 'tools'))
 import cpmprg  # noqa: E402
 import mkfnt  # noqa: E402
@@ -29,7 +31,7 @@ MICE = (('QIMI', 'qimi', ()), ('QIMSI', 'qimsi', ()),
         ('SER1MSYS', 'serial', ('PORT=0', 'MSYS=1')), ('SER2MSYS', 'serial', ('PORT=1', 'MSYS=1')),
         ('SER1MICR', 'serial', ('PORT=0', 'MSYS=0')), ('SER2MICR', 'serial', ('PORT=1', 'MSYS=0')))
 FONTS = (('SIMPLEX', 'rowmans.jhf'), ('COMPLEX', 'timesr.jhf'))
-SOURCES = ('cmds', 'ui', 'view', 'db', 'geom', 'draw', 'edit', 'dxf', 'dwg', 'plot', 'util')
+SOURCES = ('cpm', 'cmds', 'ui', 'view', 'db', 'geom', 'draw', 'edit', 'attr', 'hatch', 'dim', 'dxf', 'dwg', 'plot', 'util')
 
 README = """CAD for CP/M-68K on the Sinclair QL
 ===================================
@@ -57,6 +59,8 @@ Without a mouse the cursor keys move the cross (with SHIFT, faster) and ENTER pi
 
 5X8.FNT is the letter of the screen, a font of GEM. Without it, or with a GSX that cannot
 load it, the letter of the console is used and the drawing area is smaller.
+
+ACAD.PAT has the patterns of HATCH: it can be changed or replaced.
 
 Fonts: SIMPLEX.SHX (sans serif) and COMPLEX.SHX (serif); the STYLE command chooses.
 They come from the Hershey Fonts, which were originally created by Dr. A. V. Hershey
@@ -96,12 +100,17 @@ def font5x8():
     return bytes(data)
 
 
+def samples():
+    """the drawings and the scripts of the disk"""
+    return [os.path.join(CAD, d, n) for d in ('samples', 'sheets') for n in sorted(os.listdir(os.path.join(CAD, d)))]
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     files = [out('CAD.68K')]
     run(os.path.join(GEM, 'tools', 'mkgem.py'), '-o', out('CAD.68K'),
         *[os.path.join(SRC, s + '.c') for s in SOURCES],
-        os.path.join(SRC, 'cadfp.s'), asm_source(), '-I', SRC, '--stack', '16000', '--map', out('cad.map'))
+        os.path.join(SRC, 'cadfp.s'), os.path.join(SRC, 'cpm.s'), asm_source(), '-I', SRC, '--stack', '16000', '--map', out('cad.map'))
     for name, src, defs in MICE:
         cpmprg.build(os.path.join(GEM, 'src', 'mouse', src + '.s'), out(name + '.MOU'),
                      [os.path.join(GEM, 'src', 'mouse'), os.path.join(GEM, 'src', 'cpm')], defs)
@@ -113,20 +122,21 @@ def main():
     for name, src in FONTS:
         run(os.path.join(HERE, 'mkshx.py'), os.path.join(CAD, 'fonts', src), out(name + '.SHX'), name)
         files.append(out(name + '.SHX'))
-    samples = os.path.join(CAD, 'samples')
-    for n in sorted(os.listdir(samples)):
-        data = open(os.path.join(samples, n), 'rb').read().replace(b'\r', b'').replace(b'\n', b'\r\n')
+    for p in samples():
+        n = os.path.basename(p)
+        data = open(p, 'rb').read().replace(b'\r', b'').replace(b'\n', b'\r\n')
         with open(out(n), 'wb') as f:
             f.write(data)
         files.append(out(n))
     with open(out('README.TXT'), 'wb') as f:
         f.write(README.replace('\n', '\r\n').encode())
     files.append(out('README.TXT'))
-    img = out('cad.img')
-    if os.path.exists(img):
-        os.remove(img)
-    run(os.path.join(TOP, 'tools', 'cpmdisk.py'), 'new', img, *files)
-    run(os.path.join(TOP, 'tools', 'cpmdisk.py'), 'ls', img)
+    big = [out('QL.DXF'), out('QL.SCR')]        # (they do not fit with the program)
+    for img, names in ((out('cad.img'), [f for f in files if f not in big]), (out('cadql.img'), big)):
+        if os.path.exists(img):
+            os.remove(img)
+        run(os.path.join(TOP, 'tools', 'cpmdisk.py'), 'new', img, *names)
+        run(os.path.join(TOP, 'tools', 'cpmdisk.py'), 'ls', img)
 
 
 if __name__ == '__main__':

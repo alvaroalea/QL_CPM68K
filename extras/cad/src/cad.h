@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alvaro Alea
  *
- * cad.h - CAD.68K, a 2D drawing program for CP/M-68K, GSX and the mouse of GEM
+ * cad.h - CAD, a 2D drawing program for CP/M-68K or QDOS, and GSX
  * int is 16 bits. No static functions with the same name: c68asm.py joins all. */
 
 typedef unsigned char uc;
@@ -31,6 +31,18 @@ extern double asp;                      /* width / height of a pixel */
 #define MENW 9
 #define MENN menn
 
+/* the limits: v_init chooses them with the free memory, and takes there the room for them.
+ * With 640K, and at most: */
+extern int maxsel;      /* 1400 - 30000  selected objects (a line is 80 bytes) */
+extern int maxpick;     /* 7400 - 30000  found by one window, in the place of the segments */
+extern int maxpb;       /* 400 - 8000    segments, for TRIM, HATCH, AREA... */
+extern int maxpv;       /* 740 - 14800   vertices of PLINE and POLYGON, in the same place */
+extern int maxos;       /* 160 - 2000    segments under the aperture, for OSNAP */
+extern int maxblk;      /* 120 - 4000 */
+extern int maxlay;      /* 64 - 250      (a layer is a byte in ENT) */
+extern int maxsty;      /* 8 - 64 */
+extern int maxview;     /* 12 - 100 */
+
 /* ---- the drawing: records one after another, all of them (ENT, data).
  * ulev = commands done. A record is there if born <= ulev and not
  * (0 < died <= ulev): U and REDO only change ulev */
@@ -44,8 +56,16 @@ extern double asp;                      /* width / height of a pixel */
 #define T_FACE 7        /* 4 points; a = hidden edges */
 #define T_PLINE 8       /* VERT[a]; b = flags (70), c, d2 = 71, 72 */
 #define T_INSERT 9      /* x y z sx sy sz rot dcol drow; a = block, b, c = columns, rows */
-#define T_HATCH 10      /* x y [a]; b = pattern */
+#define T_HATCH 10      /* x y [a]; b = 1: HPAT and its HFAM, 0: SOLID; c = 1: with bridges (see hatch.c) */
 #define T_BLOCK 11      /* base x y z, and inside its records; a = number */
+#define T_ATTDEF 12     /* as T_TEXT; c = AF_, d2 = 73; the default value, the tag, the prompt */
+#define T_ATTRIB 13     /* the same, only inside a T_INSERT, after its numbers */
+#define T_DIM 14        /* 6 points x y (DXF 10 11 13 14 15 16), 50, 40, the text; from D(e) + c, its picture.
+                         * b = DXF 70; d2 = number of its block while it is saved */
+#define AF_INV 1
+#define AF_CON 2
+#define AF_VER 4
+#define AF_PRE 8
 
 typedef struct ent {
         long size;              /* with this header and what is inside */
@@ -59,20 +79,29 @@ typedef struct ent {
 #define D(e) ((double *) ((e) + 1))
 #define NEXT(e) ((ENT *) ((char *) (e) + (e)->size))
 #define F_SEL 1
+#define ATT0(e) ((ENT *) (D(e) + 9))     /* of a T_INSERT: up to NEXT(e) */
+
+/* the pattern of a T_HATCH: where it starts, scale, angle; and its families of lines: angle, a point,
+ * from a line to the next (along it and across), dashes. As in ACAD.PAT */
+typedef struct { double x, y, sc, ang; char name[20]; int mir, nf; } HPAT;
+typedef struct { float a, x, y, dx, dy, d[6]; int nd, pad; } HFAM;
+#define HP(e) ((HPAT *) (D(e) + 2L * (e)->a))
+
+#define DIM0(e) ((ENT *) ((char *) D(e) + (e)->c))
 
 typedef struct { double x, y, z, bu; float w0, w1; } VERT;
 #define V(e) ((VERT *) ((e) + 1))
 
 typedef struct { char name[32]; int col; uc lt, off, frz, used; } LAYER;
-#define MAXLAY 64
+#define MAXLAY maxlay
 typedef struct { char name[32]; ENT *e; } BLOCK;
-#define MAXBLK 120
+#define MAXBLK maxblk
 typedef struct { char *name, *desc; int gsx; char *pat; } LTYPE;
 #define NLT 9
 typedef struct { char name[16]; char font[14]; double h, wf, ob; char *shx; } STYLE;
-#define MAXSTY 8
+#define MAXSTY maxsty
 typedef struct { char name[16]; double x, y, h, dir[3]; } VIEW;
-#define MAXVIEW 12
+#define MAXVIEW maxview
 
 /* matrix: x' = c0 x + c2 y + c4 z + t0, y' = c1 x + c3 y + c5 z + t1 */
 typedef struct { ul m; int e, s; } XC;
@@ -90,29 +119,46 @@ extern void s_clear(void);
 extern int s_save(void), s_rest(void);
 extern void s_cross(int x, int y);
 extern void s_xline(int x0, int y0, int x1, int y1);
-extern void gsx_go(long *pb);
-extern int k_get(void), k_shift(void), v_clip(long *p);
-extern long k_ticks(void);
-extern int s_scroll(int n);
-extern void k_idle(void), k_bell(void), k_mode(int on), con_reset(void), con_puts(char *s), digs8(char *b, long v);
-extern int m_ok(void), m_load(char *fcb);
-extern void m_guard(void), m_end(void);
+extern void digs8(char *b, long v);
 extern long vwin[4], vext[4];
 extern int vmode, vhit, vclip, vn, vbuf[], mx, my, mbut;
-extern char *memtop;
 #define VM_DRAW 0
 #define VM_HIT 1
 #define VM_WIN 2
 #define VM_EXT 3
 
-/* cpmlib.s */
+/* ---- the system: cpm.c and cpm.s, or qdos.c and qdos.s. All that is different in
+ * CP/M and QDOS is there */
+#define FNLEN 44                        /* a file name, with its drive and the 0 */
+extern char sys_os[];                   /* its name */
+extern int sys_dirw;                    /* width of a name in a list of files */
+extern char *memlo, *memtop;            /* the free memory */
+/* the start: 0 = it cannot be, and it has said why. n = the drawing that was asked for, or "" */
+extern int sys_init(char *arg, char *n);
+extern void sys_end(void);
+extern void gsx_go(long *pb);
+extern int k_get(void);                 /* scan << 8 | character, 0 if there is no key */
+extern int k_shift(void);               /* 2 SHIFT, 4 CTRL, 8 ALT */
+extern long k_ticks(void);              /* 50 Hz */
+extern void k_idle(void), k_bell(void); /* wait for the next interrupt */
+/* k_get and k_idle also bring the mouse: mx, my and, in mbut, the buttons that went down */
+extern int lst_ok(void);                /* the printer takes a character */
+extern void lst_out(int c);
+/* names. Extensions are written ".DXF" here, whatever the system does with them */
+extern char *addext(char *name, char *ext);     /* only if it has none */
+extern int hasext(char *name), isext(char *name, char *ext);
+extern void chgext(char *name, char *ext);      /* name has room for FNLEN */
+extern void sys_base(char *d, char *name);      /* the name alone, for a block: 31 letters */
+extern void sys_tmp(char *tmp, char *name);     /* another file, where name is */
+/* files, as in the library of DRI: DOS_ERR != 0 if it could not be */
+extern int sys_open(char *name);        /* to read, also from where the program is */
+extern void sys_where(char *name);      /* and then its drive goes in the name */
 extern int dos_open(char *n, int m), dos_create(char *n, int a), dos_close(int h);
 extern int dos_delete(char *n), dos_rename(char *o, char *n);
-extern int progdrv, f_drv;      /* drive of the program (1 = A:, 0 = current); of the file f_open found */
 extern long dos_read(int h, int n, char *b), dos_write(int h, int n, char *b);
-extern int dos_sdta(char *b), dos_sfirst(char *n, int a), dos_snext(void);
 extern int DOS_ERR;
-extern char bigbuf[];
+/* a list of files: 0 = there are no more. spec 0 = the drawings */
+extern int sys_dir(char *spec, char *n), sys_next(char *n);
 
 /* libgem */
 extern double sin(double x), cos(double x), atan2(double y, double x), sqrt(double x);
@@ -139,17 +185,21 @@ extern double dmin(double a, double b), dmax(double a, double b);
 extern char *arena, *aend, *atop;
 extern ui ulev, umax;
 extern int modified;
-extern LAYER layer[];
-extern BLOCK block[];
+extern LAYER *layer;
+extern BLOCK *block;
 extern LTYPE ltype[];
-extern STYLE style[];
-extern VIEW view[];
+extern STYLE *style;
+extern VIEW *view;
 extern int nlay, nblk, nsty, nview, clay, ccol, clt, csty;
 extern ENT *inblk;
 extern int vis(ENT *e);
 extern ENT *e_new(int type, long bytes), *e_dup(ENT *e), *e_line(double x0, double y0, double x1, double y1);
 extern void e_kill(ENT *e), e_show(ENT *e), e_drop(ENT *e), e_like(ENT *e, ENT *o);
-extern void u_new(void), db_new(void);
+extern int db_pack(long min), packed;
+extern ENT *e_fwd(ENT *e);
+extern void u_new(void), u_touch(void), db_new(void);
+extern int blk_uses(int in, int k, int lev), ent_uses(ENT *e, int k, int lev);
+extern double insbase[3];
 extern int u_step(int dir);
 extern int lay_find(char *n), lay_get(char *n), blk_find(char *n), blk_get(char *n), lt_find(char *n);
 extern int sty_get(char *n);
@@ -163,7 +213,9 @@ extern double vcx, vcy, vsc, vdir[3], vax[3], vay[3], lim[4];
 extern VM vm0;
 extern int dlok, fcol, vbad;
 extern double textsz, gridsp[2], snapsp[2];
+extern void v_busy(int on), v_tick(void);
 extern long freemem(void);
+extern int room(long n);         /* is there place for n bytes more in the drawing? */
 extern void t_just(ENT *e), v_grid(void);
 extern int grid, snap, ortho, fill, qtext, blips, plan;
 extern void v_set(void), v_dir(double x, double y, double z), v_init(void), v_open(void), v_close(void);
@@ -171,17 +223,19 @@ extern void v_flush(void), v_ent(ENT *e), v_regen(void), v_redraw(void), v_frame
 extern void v_temp(ENT *e, int black);
 extern void v_kill(ENT *e), v_log(ENT *e), v_hilite(ENT *e, int on);
 extern int v_ext(double *box);
+extern void v_remap(void);
 extern void v_ident(VM *m), v_insert(VM *o, VM *n, ENT *e, int i, int j);
 extern void v_wpt(double *p, long *out), v_unproj(int px, int py, double *p);
 extern int v_pick(int x0, int y0, int x1, int y1, int mode, ENT **out, int max);
 extern int v_loadshx(STYLE *s);
 extern double v_textw(ENT *e);
 extern int v_fontok(void);
-extern void v_fillpoly(long *p, int n, int style, int col);
-extern int dlfull;
+extern void v_fillpoly(long *p, int n, int col);
+extern int vbad;
+#define MAXFP 140       /* points of an area for GSX */
+extern int dlfull, v_dlfree(void);
+extern void v_dlnew(void);
 extern int aci2ql(int c);
-#define NHPAT 13
-extern char *hpat[];
 
 /* ui.c */
 extern char ibuf[];             /* the last answer, as it was typed */
@@ -217,19 +271,19 @@ extern ENT *pickone(char *prompt, double *pt);
 extern double winp[4];
 extern int wasx;
 extern int script_open(char *name);
-extern ENT *sel[];
+extern ENT **sel, **pickv;
 extern int nsel, nprev;
 extern void sel_off(void), prompt_(char *s);
-#define MAXSEL 3000
+#define MAXSEL maxsel
 extern void blip(double *p);
 
 /* geom.c */
 /* a segment, or an arc from a0, a1 degrees more (360 = circle) */
 typedef struct { int arc; double x0, y0, x1, y1, cx, cy, r, a0, a1; } PRIM;
-#define MAXPB 500
-extern PRIM pbuf[MAXPB];
-extern VERT pv[];
-#define MAXPV 400
+#define MAXPB maxpb
+extern PRIM *pbuf, *ospb;
+#define pv ((VERT *) pbuf)      /* (points of a polyline: never at the same time) */
+#define MAXPV maxpv
 extern int prims(ENT *e, PRIM *p, int max);
 extern int isect(PRIM *a, PRIM *b, double *out, int ext);
 extern double nearest(PRIM *p, double x, double y, double *q);
@@ -254,19 +308,53 @@ extern void tr_scale(TR *t, double x, double y, double s), tr_mirror(TR *t, doub
 #define OS_NON 2048
 
 /* dxf.c */
-extern int dxf_load(char *name, int merge), dxf_save(char *name);
+extern int dxf_load(char *name, int merge), dxf_block(char *name, int k), dxf_save(char *name);
+extern int dxf_out(char *name, int what, double *base);
+#define W_ALL (-1)      /* dxf_out: the drawing; without what it does not use; what is selected; block n */
+#define W_USED (-2)
+#define W_SEL (-3)
 extern int f_open(char *name), f_getc(void), f_create(char *name), f_close(void);
 extern void f_close_r(void), rfont(char *d, char *s);
 extern long f_read(char *b, int n);
 extern int dwg_load(char *name);
 
+extern uc *wmb, *wml, *wms;     /* dxf_out: the blocks, layers and styles in use */
+extern int *dwbm;               /* dwg_load: its blocks, 2 * maxblk */
+
+/* attr.c */
+extern int attmode, attreq;
+extern char *att_tag(ENT *e), *att_prm(ENT *e), *txtof(ENT *e);
+extern ENT *att_mk(ENT *e, int type, char *val, char *tag, char *prm), *att_nth(ENT *ins, int n), *att_chg(ENT *n);
+extern int att_ask(int k);
+extern void att_put(ENT *ins);
+extern int tx_ask(double *p, double *q, int *ju);
+extern ENT *tx_make(double *p, double *q, int ju, char *s);
+extern void ed_put(int i, ENT *n);
+extern int getcol(char *q, int *c), getlt(char *q, int *t);
+
+/* dim.c */
+#define NDV 15          /* variables: numbers, integers, texts */
+#define NDI 16
+#define NDS 5
+extern char *dmn[], dims_[NDS][32];
+extern double dimv[];
+extern int dimi[];
+extern void dm_reset(void), dm_set(int i, char *s), dm_list(void), dm_free(ENT *e, ENT *o);
+extern int dm_find(char *n), dm_isdef(int i), dm_var(char *n), dm_regen(ENT *e);
+extern ENT *dm_new(int type, char *s);
+extern int dm_stretch(ENT *e, int (*mv)(), TR *t);
+
 /* plot.c: the lines and areas of view.c when "plotting" is on */
 extern int plotting, plpen, plmask;
 extern int pl_pen(int col);
-extern void pl_poly(int *p, int n, int lt), pl_fill(int *p, int n, int style);
+extern void pl_poly(int *p, int n, int lt), pl_fill(int *p, int n);
+extern int pl_wide(void);
+
+/* hatch.c */
+extern int h_max(void), h_bridge(ENT *e, int k), h_lines(ENT *e, VM *vm, void (*f)());
+extern void h_quads(ENT *e, void (*f)()), h_draw(ENT *e, VM *vm, int col), h_explode(ENT *e, int shown), h_old(ENT *e, int st);
 extern long labs_(long v);
-extern int lst_ok(void);
-extern void lst_out(int c), f_putc(int c), v_fix0(void), v_top(ENT *e);
+extern void f_putc(int c), v_fix0(void), v_top(ENT *e);
 
 /* the commands */
 extern int tanc(PRIM *a, double *pa, PRIM *b, double *pb, double r, double *c);
@@ -280,4 +368,4 @@ extern int flat(PRIM *p, double *o, int max, int rev);
 extern int docmd(char *name);
 extern char dwgname[];
 extern int quitting;
-extern char *addext(char *name, char *ext);
+extern ui ooplev;

@@ -8,7 +8,7 @@
 #include "cad.h"
 
 /* the selected i-th one is now n: it is on the screen in place of the old one */
-static void ed_put(int i, ENT *n)
+void ed_put(int i, ENT *n)
 {
         e_kill(sel[i]);
         sel[i] = n;
@@ -34,7 +34,7 @@ static void ed_all(TR *t, int keep)
         }
 }
 
-static ui ooplev;
+ui ooplev;                      /* what OOPS brings back: erased by this command */
 void c_erase()
 {
         int i;
@@ -170,7 +170,10 @@ void c_stretch()
                 switch (e->type) {
                 case T_LINE: n = stp(d); n += stp(d + 3); break;
                 case T_SOLID: case T_FACE: for (k = 0; k < 4; k++) n += stp(d + 3 * k); break;
-                case T_HATCH: for (k = 0; k < e->a; k++) n += stp(d + k + k); break;
+                case T_HATCH:
+                        for (k = 0; k < e->a; k++) n += stp(d + k + k);
+                        if (e->b && n == e->a) { HP(e)->x += stx; HP(e)->y += sty_; }
+                        break;
                 case T_PLINE: for (v = V(e), k = 0; k < e->a; k++, v++) n += stp(&v->x); break;
                 case T_ARC:
                         q[0] = d[0] + d[3] * cos(RAD(d[4])); q[1] = d[1] + d[3] * sin(RAD(d[4]));
@@ -184,6 +187,7 @@ void c_stretch()
                                 d[4] = a.a0; d[5] = norm(a.a0 + a.a1);
                         }
                         break;
+                case T_DIM: n = dm_stretch(e, stp, &t); break;
                 default:
                         q[0] = d[0]; q[1] = d[1];
                         if ((n = stp(q)) != 0) xform(e, &t);
@@ -841,8 +845,19 @@ void c_explode()
         PRIM s;
         int k;
 
-        if (!(e = pickone("Select block reference, polyline, or dimension: ", p))) return;
+        if (!(e = pickone("Select block reference, polyline, dimension, or hatch: ", p))) return;
         if (e->type == T_INSERT) { ed_expblk(e); return; }
+        if (e->type == T_HATCH) { h_explode(e, 1); return; }
+        if (e->type == T_DIM) {
+                ENT *in;
+                for (in = DIM0(e); in < NEXT(e); in = NEXT(in)) {
+                        if (!(n = e_dup(in))) return;
+                        dm_free(n, e);
+                        e_show(n);
+                }
+                e_kill(e);
+                return;
+        }
         if (e->type != T_PLINE || !og_open(e)) { pr("\nCannot explode that entity."); return; }
         for (k = 0; k < og_n; k++) {
                 og_seg(e, k, &s);
@@ -918,7 +933,6 @@ void c_measure()
 }
 
 /* ---- CHANGE and CHPROP */
-extern int getcol(char *q, int *c), getlt(char *q, int *t);
 static void ed_props(char *what)
 {
         int k, i, col = -1, lt = -1, lay = -1;
@@ -965,7 +979,8 @@ void c_change()
         if (k == G_CAN || k == G_STR) return;
         for (i = 0; i < nsel; i++) {
                 e = sel[i];
-                if (e->type != T_LINE && e->type != T_CIRCLE && e->type != T_TEXT && e->type != T_INSERT) continue;
+                if (e->type != T_LINE && e->type != T_CIRCLE && e->type != T_TEXT && e->type != T_INSERT
+                        && e->type != T_ATTDEF) continue;
                 if (!(n = e_dup(e))) return;
                 d = D(n);
                 if (e->type == T_LINE && k == G_PT) {
@@ -979,7 +994,7 @@ void c_change()
                         if (k == G_PT) v = hyp(d[0] - p[0], d[1] - p[1]);
                         else if (getdist("\nEnter circle radius: ", d, &v) != G_PT) v = d[3];
                         if (v > 0.0) d[3] = v;
-                } else if (e->type == T_TEXT) {
+                } else if (e->type == T_TEXT || e->type == T_ATTDEF) {
                         char *s = (char *) (d + 9), t[120];
                         TR m;
                         int r = k;
@@ -994,6 +1009,12 @@ void c_change()
                         getdist("", d, &d[3]);
                         pr("\nNew rotation angle <%a>: ", d[4]);
                         getang("", d, &d[4]);
+                        if (e->type == T_ATTDEF) {
+                                if (!cancelled && !(n = att_chg(n))) return;
+                                if (cancelled) { e_drop(n); return; }
+                                ed_put(i, n);
+                                continue;
+                        }
                         pr("\nNew text <%s>: ", s);
                         t[0] = 0;
                         if (!cancelled && getln("", I_STR, (double *) 0, (double *) 0) == G_STR) {
@@ -1003,9 +1024,20 @@ void c_change()
                         }
                         t_just(n);
                 } else if (e->type == T_INSERT) {
-                        if (k == G_PT) { d[0] = p[0]; d[1] = p[1]; }
-                        pr("\nNew rotation angle <%a>: ", d[6]);
-                        getang("", d, &d[6]);
+                        TR m;
+                        if (k == G_PT) {
+                                tr_move(&m, p[0] - d[0], p[1] - d[1]);
+                                xform(n, &m);           /* with its attributes */
+                                d[0] = p[0]; d[1] = p[1];
+                        }
+                        v = d[6];
+                        pr("\nNew rotation angle <%a>: ", v);
+                        if (getang("", d, &v) == G_PT) {
+                                tr_rot(&m, d[0], d[1], v - d[6]);
+                                p[0] = d[0]; p[1] = d[1];
+                                xform(n, &m);
+                                d[0] = p[0]; d[1] = p[1]; d[6] = v;
+                        }
                 }
                 if (cancelled) { e_drop(n); return; }
                 ed_put(i, n);
@@ -1022,7 +1054,7 @@ static ENT *ed_join(ENT *e)
         double x, y, tol, b;
         ENT *s;
 
-        for (k = 0; k < e->a && n < 390; k++) jv[n++] = V(e)[k];
+        for (k = 0; k < e->a && n < MAXPV - 10; k++) jv[n++] = V(e)[k];
         do {
                 any = 0;
                 for (i = 0; i < nsel; i++) {
@@ -1036,7 +1068,7 @@ static ENT *ed_join(ENT *e)
                                 if (fabs(p.x0 - x) < tol && fabs(p.y0 - y) < tol) { x = p.x1; y = p.y1; }
                                 else if (fabs(p.x1 - x) < tol && fabs(p.y1 - y) < tol) { x = p.x0; y = p.y0; b = -b; }
                                 else continue;
-                                if (n >= 398) break;
+                                if (n >= MAXPV - 2) break;
                                 if (at) {
                                         for (k = n; k > 0; k--) jv[k] = jv[k - 1];
                                         jv[0].x = x; jv[0].y = y; jv[0].bu = -b;

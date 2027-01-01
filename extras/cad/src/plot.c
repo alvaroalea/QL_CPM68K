@@ -106,75 +106,41 @@ static void pl_seg(int x0, int y0, int x1, int y1)
         pl_poly(b, 2, 1);
 }
 
-/* the inside of p with lines. dir 0: y = v, 1: x = v, 2: y - x = v, 3: y + x = v;
- * each st units of v, and only dots if dot */
-#define PLX 40
-static void pl_hatch(int *p, int n, int dir, int st, int dot)
+/* the distance between the lines that fill an area: the width of the pen */
+int pl_wide()
 {
-        long v, v0, v1, lo = 0x7FFFFFFFL, hi = -0x7FFFFFFFL;
-        int x[PLX], k, i, j, m, t, *a, *b, y0, y1;
+        int w = (int) (plwid * UMM);
 
-#define PLV(q) (dir == 0 ? (long) (q)[1] : dir == 1 ? (long) (q)[0] : dir == 2 ? (long) (q)[1] - (q)[0] : (long) (q)[1] + (q)[0])
+        return w < 2 ? 2 : w;
+}
+
+/* an area, of v_fillpoly: already cut to the paper, and without holes (see hatch.c) */
+#define PLX 40
+void pl_fill(int *p, int n)
+{
+        int x[PLX], k, j, m, t, *a, *b, y, lo = 32767, hi = -32767, st = pl_wide();
+
+        if (!plpen || plerr) return;
         for (k = 0; k < n; k++) {
-                v = PLV(p + k + k);
-                if (v < lo) lo = v;
-                if (v > hi) hi = v;
+                a = p + k + k;
+                b = k + 1 == n ? p : a + 2;
+                pl_seg(a[0], a[1], b[0], b[1]);
+                if (a[1] < lo) lo = a[1];
+                if (a[1] > hi) hi = a[1];
         }
-        lo = (lo + 100L * st) / st * st - 100L * st;    /* (the same lines in all the areas) */
-        for (; lo <= hi; lo += st) {
+        for (y = lo / st * st; y <= hi; y += st) {
                 if (plerr || u_key()) return;
                 m = 0;
                 for (k = 0; k < n; k++) {
                         a = p + k + k;
                         b = k + 1 == n ? p : a + 2;
-                        v0 = PLV(a); v1 = PLV(b);
-                        if (v0 == v1 || (v0 <= lo) == (v1 <= lo) || m == PLX) continue;
-                        i = dir == 1;           /* the other coordinate */
-                        t = a[i] + (int) (((long) b[i] - a[i]) * (lo - v0) / (v1 - v0));
+                        if ((a[1] <= y) == (b[1] <= y) || m == PLX) continue;
+                        t = a[0] + (int) (((long) b[0] - a[0]) * ((long) y - a[1]) / ((long) b[1] - a[1]));
                         for (j = m++; j && x[j - 1] > t; j--) x[j] = x[j - 1];
                         x[j] = t;
                 }
-                for (k = 0; k + 1 < m; k += 2) {
-                        if (dot) {
-                                for (t = (x[k] + st - 1) / st * st; t <= x[k + 1]; t += st) {
-                                        i = t;
-                                        pl_seg(i, (int) lo, i, (int) lo);
-                                }
-                                continue;
-                        }
-                        if (dir == 1) { pl_seg((int) lo, x[k], (int) lo, x[k + 1]); continue; }
-                        y0 = y1 = (int) lo;
-                        if (dir == 2) { y0 = (int) (lo + x[k]); y1 = (int) (lo + x[k + 1]); }
-                        if (dir == 3) { y0 = (int) (lo - x[k]); y1 = (int) (lo - x[k + 1]); }
-                        pl_seg(x[k], y0, x[k + 1], y1);
-                }
+                for (k = 0; k + 1 < m; k += 2) pl_seg(x[k], y, x[k + 1], y);
         }
-}
-
-/* the patterns of view.c (hpat): two directions (-1: no more) and the distance in v */
-static int plhat[13][3] = { { 0, -1, 0 }, { 0, -1, 80 }, { 2, -1, 140 }, { 2, -1, 85 }, { 2, -1, 42 },
-        { 0, 1, 120 }, { 2, 3, 85 }, { 1, -1, 100 }, { 0, -1, 100 }, { 2, -1, 140 }, { 3, -1, 140 },
-        { 0, 1, 100 }, { 2, 3, 140 } };
-
-/* an area, of v_fillpoly: already cut to the paper */
-void pl_fill(int *p, int n, int style)
-{
-        int k, w, *h;
-
-        if (!plpen || plerr) return;
-        if (!style) {
-                w = (int) (plwid * UMM);
-                if (w < 2) w = 2;
-                for (k = 0; k < n; k++) {
-                        h = k + 1 == n ? p : p + k + k + 2;
-                        pl_seg(p[k + k], p[k + k + 1], h[0], h[1]);
-                }
-                pl_hatch(p, n, 0, w, 0);
-                return;
-        }
-        h = plhat[style];
-        pl_hatch(p, n, h[0], h[2], style == 1);
-        if (h[1] >= 0) pl_hatch(p, n, h[1], h[2], 0);
 }
 
 /* ---- the dialogue */
@@ -359,7 +325,7 @@ void c_plot()
 {
         static double bx[4];
         double p[3], q[3], a[2], w, h, sc, aw, ah, sdir[3], sv[3];
-        char n[24], n2[24];
+        char n[FNLEN], n2[FNLEN];
         int k, i, view_ = -1, chg = 0, err;
         long t;
 
@@ -416,13 +382,12 @@ void c_plot()
         pr("\nEffective plotting area:  %f wide by ", plu(w)); pr("%f high", plu(h));
 
         if (plfile) {
-                scpy(n, dwgname[0] ? dwgname : "PLOT", 24);
-                for (i = 0; n[i]; i++) if (n[i] == '.') n[i] = 0;
-                scpy(n, addext(n, ".PLT"), 24);
+                scpy(n, dwgname[0] ? dwgname : "PLOT", FNLEN);
+                chgext(n, ".PLT");
                 pr("\nEnter file name for plot <%s>: ", n);
-                k = getstr("", n2, 24);
+                k = getstr("", n2, FNLEN);
                 if (k == G_CAN) goto out;
-                if (k == G_STR) scpy(n, addext(n2, ".PLT"), 24);
+                if (k == G_STR) scpy(n, addext(n2, ".PLT"), FNLEN);
                 if (!f_create(n)) { pr("\n** Cannot write the file (disk full?) **"); goto out; }
         } else {
                 pr("\nPosition paper in plotter.\nPress RETURN to continue or S to Stop: ");
