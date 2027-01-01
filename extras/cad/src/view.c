@@ -124,12 +124,13 @@ static void cpy(MFDB *from, MFDB *to, int x0, int y0, int x1, int y1, int dy)
         gsx(109, 0, 4, 1);
 }
 
-/* memory for a copy of the screen, 0 = there cannot be one */
+/* memory for a copy of the screen, 0 = there cannot be one, or the drawing needs it more (CP/M with 640K):
+ * then the screen is drawn again after the text */
 static long savesize()
 {
         long n = (long) ((scrw + 15) >> 4) * 2 * planes * scrh;
 
-        return hascopy && n <= 32768L ? n : 0;
+        return hascopy && n <= 32768L && memtop - memlo >= 180000L ? n : 0;
 }
 
 int s_save()

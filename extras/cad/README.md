@@ -6,8 +6,10 @@
 Programa de dibujo para el **Sinclair QL**, en C con las partes críticas en ensamblador. El mismo
 programa funciona en dos sistemas:
 
-- **QDOS**, en un QL con 640K de RAM: `CAD_exe`.
+- **QDOS**: `CAD_exe`.
 - **CP/M-68K**, con [QL_CPM68K](https://github.com/alvaroalea/QL_CPM68K): `CAD.68K`.
+
+En los dos hace falta un QL con 640K de RAM o más.
 
 Los comandos, sus preguntas y sus opciones son los de AutoCAD 10, en inglés. No es código de Autodesk
 ni tiene relación con esa empresa.
@@ -37,6 +39,8 @@ No hace falta Toolkit II, pero si está se usan `DATA_USE` y `PROG_USE`, y se pu
 | `BOOT` | carga el residente, elige el ratón y arranca el CAD |
 | `GSX_rext` | GSX y ratón, residentes. También con `LRESPR` |
 | `CAD_exe` | el programa |
+| `5x8_fnt`, `SIMPLEX_shx`, `COMPLEX_shx`, `ACAD_pat` | letras y tramas |
+| `*_dxf`, `*_scr` | dibujos, los scripts que los hacen y las hojas ISO |
 
 El ratón no se puede detectar: se elige en la línea 150 de `BOOT` con `MOUSE_QIMSI`, `MOUSE_QIMI`,
 `MOUSE_THOR`, `MOUSE_ICE` o `MOUSE_OFF`. Los ficheros se llaman `flp1_nombre_dxf`. Para cancelar se usa
@@ -55,13 +59,18 @@ El nombre de un dibujo se puede pasar con Toolkit II, y con Minerva aunque no es
 
 Hace falta arrancar con el `build/cpm68k_boot.img` actual de QL_CPM68K: con un
 BIOS anterior a los controladores de ratón cargables sale *CAD needs a newer BIOS*. No funciona
-dentro de GEM. Si al arrancar hay otro ratón que no sea el QIMI, se copia su
+dentro de GEM.
+
+Necesita 640K de RAM (una TPA de 440K). Con eso quedan 79K para el dibujo, menos que en QDOS: `QL.DXF` no cabe, y
+pide 768K. Para ahorrar, no se guarda una copia de la pantalla, y al volver del texto (F1) se redibuja.
+
+Si al arrancar hay otro ratón que no sea el QIMI, se copia su
 controlador una vez: `PIP B:MOUSE.SYS=B:SER1MICR.MOU` (también `QIMSI`, `SER2MICR`,
 `SER1MSYS`, `SER2MSYS`).
 
 ## Los dibujos del disco
 
-`COLUMBIA`, `PLATE` y `HOUSE`. Los `.SCR` son los comandos que los hacen (`SCRIPT`). En QDOS los nombres
+`COLUMBIA`, `PLATE`, `HOUSE` y `QL`, que en CP/M va en otro disco, `cadql.img`. Los `.SCR` son los comandos que los hacen (`SCRIPT`). En QDOS los nombres
 llevan `_` en lugar del punto. En CP/M, `MOUSE.SYS` y `*.MOU` son los controladores de ratón. En los
 dos discos, `SIMPLEX` y `COMPLEX` son las letras vectoriales: palo seco y con remates.
 
@@ -93,13 +102,13 @@ Después se cambian con `ATTEDIT Y TITLE * *` y señalando el cajetín.
 
 `QL.DXF` es un ejemplo en A2, a 1:2: el Sinclair QL en alzado, planta, perfil e isométrica, todo en 2D. Las
 medidas totales (472 x 138 x 46 mm) son las publicadas; los detalles están sacados a ojo de fotografías. Lo
-escribe `tools/mkql.py`. Con `SCRIPT QL` se ve cómo se dibuja, pero en un QL normal tarda más de 10 minutos.
+escribe `tools/mkql.py`. Con `SCRIPT QL` se ve cómo se dibuja, pero en un QL normal tarda unos 12 minutos.
 
 - Las teclas son bloques con la letra como atributo (`LEGEND`): una tecla, `COPY` múltiple, y `ATTEDIT` pone
   la letra a cada una. El hueco de los Microdrives y el logo de Sinclair también son bloques.
 - El logo son líneas, a partir de [Sinclair.svg](https://commons.wikimedia.org/wiki/File:Sinclair.svg) de
   Wikimedia Commons (dominio público). Es una marca de sus dueños.
-- Llena casi toda la memoria de un QL ampliado a 640K.
+- Ocupa 87K de los 116K que hay para dibujar en un QL con 640K, en QDOS. Lo demás es para la lista de pantalla.
 
 ![El Sinclair QL en una hoja A2](docs/img/ql.png)
 
@@ -114,7 +123,7 @@ escribe `tools/mkql.py`. Con `SCRIPT QL` se ve cómo se dibuja, pero en un QL no
 - Ratón: botón izquierdo, punto; derecho, ENTER. Sin ratón, los cursores mueven la cruz (con
   SHIFT, más deprisa) y ENTER marca.
 - Puntos: `x,y`, `@dx,dy`, `@dist<ángulo`, `@`. Modos de referencia: `END MID CEN NOD QUA INT
-  INS PER TAN NEA`, y `OSNAP` para dejarlos puestos.
+  INS PER TAN NEA` y `NON` (ninguno), y `OSNAP` para dejarlos puestos.
 - El espacio es ENTER, y ENTER solo repite el último comando. ESC cancela (y en CP/M también `^C`).
 - F1 texto/dibujo, F2 coordenadas, F3 rejilla, F4 orto, F5 snap.
 - `'ZOOM`, `'PAN`, `'REDRAW`, `'VIEW`, `'SETVAR` y `'HELP` valen dentro de otro comando.
@@ -124,7 +133,7 @@ BASE BLOCK WBLOCK INSERT MINSERT ATTDEF DIM DIM1.
 **Edición:** ERASE OOPS MOVE COPY ROTATE SCALE MIRROR STRETCH ARRAY OFFSET FILLET CHAMFER TRIM
 EXTEND BREAK EXPLODE CHANGE CHPROP PEDIT DIVIDE MEASURE ATTEDIT U UNDO REDO.
 **Vista:** ZOOM PAN REDRAW REGEN VIEW VPOINT PLAN FILL QTEXT ATTDISP.
-**Ajustes:** LAYER COLOR LINETYPE STYLE LIMITS UNITS SNAP GRID ORTHO OSNAP APERTURE BLIPMODE SETVAR.
+**Ajustes:** LAYER COLOR LINETYPE LTSCALE STYLE LIMITS UNITS SNAP GRID ORTHO OSNAP APERTURE BLIPMODE SETVAR.
 **Impresión:** PLOT.
 **Consulta y ficheros:** LIST DBLIST DIST ID AREA STATUS HELP SAVE END QUIT NEW DXFIN DXFOUT
 SCRIPT DELAY FILES ATTEXT.
@@ -159,7 +168,8 @@ Son textos que el bloque pide al insertarlo.
 - `ATTDISP`: ver todos (`ON`), ninguno (`OFF`) o según el modo de cada uno (`Normal`).
 - `ATTEXT` saca una lista a un fichero `.TXT`, separada por comas (`C`) o en columnas (`S`). La plantilla es otro
   `.TXT` con un campo por línea, como `BL:NAME C012000` (12 letras) o `PRICE N008002` (número de 8 con 2
-  decimales). También valen `BL:X BL:Y BL:Z BL:NUMBER BL:LAYER BL:ORIENT BL:XSCALE BL:YSCALE BL:ZSCALE`.
+  decimales). También valen `BL:X BL:Y BL:Z BL:NUMBER BL:LAYER BL:ORIENT BL:XSCALE BL:YSCALE BL:ZSCALE`,
+  y `BL:LEVEL`, que siempre es 1.
   Sin plantilla salen el nombre, la posición y todos los atributos, con una primera línea de títulos.
   Los bloques que están dentro de otro no salen.
 
@@ -230,7 +240,8 @@ respuestas valen para el siguiente PLOT, hasta salir del programa.
 
 ## Formatos
 
-- **DXF** ASCII: lee y escribe. Escribe como AutoCAD 10 (AC1006).
+- **DXF** ASCII: lee y escribe. Escribe como AutoCAD 10 (AC1006), y lee también los de versiones posteriores si
+  conoce sus entidades.
 - **DWG** de Release 10 (AC1006): **solo lee**; SAVE lo graba como DXF. Los DWG de otras versiones
   se rechazan con un aviso.
 - Las cotas van como `DIMENSION`, con su dibujo en un bloque `*D`, como en AutoCAD.
@@ -242,30 +253,31 @@ CIRCLE, TEXT, POLYLINE y las demás entidades 2D están probadas solo con un DWG
 (`test/mkdwg.py`), no con uno de AutoCAD. Cada registro lleva su tamaño, y el que no cuadra
 se salta.
 
-## Diferencias con AutoCAD 10
+## Diferencias con otros CAD
 
 - Solo dibuja y edita en 2D. El 3D de un fichero se conserva y se puede **ver** con VPOINT, sin
   ocultar líneas.
 - En `DIM` faltan los comandos posteriores a la versión 10 (ORDINATE, TEDIT, OBLIQUE, estilos de cota). DIMSHO se
   guarda, pero no hace nada.
 - Una trama guarda su contorno, no sus líneas: ocupa poco, y al estirar la pieza se adapta.
-- Los tipos de línea son los de GSX: sus trazos no cambian con la escala.
+- Los tipos de línea son los de GSX: sus trazos no cambian con la escala. `LTSCALE` solo lo recuerda.
 - WBLOCK e INSERT de un fichero usan DXF, no DWG.
 - ATTEXT no tiene la opción DXF, y no hay DDATTE.
-- La memoria libre es para el dibujo, y con más memoria suben también los límites. `STATUS` dice los de cada máquina:
+- La memoria libre es para el dibujo, y con más memoria suben también los límites. `STATUS` dice los de cada máquina.
+  Con un dibujo nuevo, en QDOS, según la RAM total:
 
-  | | 640K | 4 MB | 15 MB |
+  | | 640K | 3968K | 15232K |
   |---|---|---|---|
-  | Libre para el dibujo | 115K | 3,3 MB | 14,2 MB |
-  | Bloques / capas / estilos | 120 / 64 / 8 | 663 / 250 / 64 | 2555 / 250 / 64 |
-  | Objetos seleccionados | 1400 | 7916 | 30000 |
-  | Segmentos en `TRIM`, `HATCH` o `AREA` | 400 | 1124 | 3647 |
+  | Libre para el dibujo | 116K | 3,3 MB | 14,2 MB |
+  | Bloques / capas / estilos | 120 / 64 / 8 | 662 / 250 / 64 | 2555 / 250 / 64 |
+  | Objetos seleccionados | 1400 | 7915 | 30000 |
+  | Segmentos en `TRIM`, `HATCH` o `AREA` | 400 | 1123 | 3647 |
   | Puntos en el contorno de una trama | 370 | 670 | 1720 |
 
   En lo libre entra la lista de lo que hay en pantalla. Si el dibujo necesita ese sitio lo ocupa, y entonces redibujar
   es más lento.
 - Con poca memoria, lo borrado se tira entre orden y orden, y `U` solo deshace lo último. Avisa la primera vez.
-- No hay SHAPE, PRPLOT, SKETCH, AutoLISP, ni Spline en PEDIT.
+- No hay SHAPE, PRPLOT, SKETCH, PURGE, RENAME, TIME, SELECT, MULTIPLE, ISOPLANE, AutoLISP, ni Spline en PEDIT.
 - La pantalla tiene 4 colores: los demás se dibujan con el más parecido. El número se conserva.
 
 ## Compilar
@@ -288,15 +300,19 @@ QL_CPM68K lleva una copia de este proyecto en `extras/cad` (`git subtree`). All�
 
 ## Velocidad (CP/M, en el emulador)
 
-Cargar `CAD.68K` lleva unos 20 segundos. Un dibujo 3D de 830 entidades tarda 11 en leerse como
-DWG, 34 como DXF y 11 en redibujarse entero.
+Cargar `CAD.68K` lleva unos 30 segundos.
+
+| | Abrir (leer y dibujar) | `REGEN` |
+|---|---|---|
+| `COLUMBIA`, 140 entidades | 12 s | 3 s |
+| `QL`, 714 entidades | 111 s (27 de lectura) | 84 s |
 
 ## Fuentes
 
 - `src/cpm.c` y `src/cpm.s`, o `src/qdos.c` y `src/qdos.s`: todo lo que depende del sistema (arranque,
   memoria, teclado, nombres, ficheros y plotter). La interfaz está en `src/cad.h`. Se elige al compilar.
 - `gsxq/`: `GSX_rext`. Usa sin cambios `src/gsx.s`, el GSX del BIOS de QL_CPM68K, y las rutinas de
-  ratón de QL_GEM. No tiene nada del CAD: otro programa puede usarlo como dice `gsxq/qdos.inc`.
+  ratón de QL_GEM y de QL_CPM68K. No tiene nada del CAD: otro programa puede usarlo como dice `gsxq/qdos.inc`.
   No están las funciones de entrada de GSX (28 a 31).
 - `src/view.c`: la vista y todo lo que va a la pantalla, siempre con GSX.
 - `src/cadasm.s`: transformación de puntos y recorte.

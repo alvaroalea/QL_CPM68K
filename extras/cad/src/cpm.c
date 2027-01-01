@@ -37,9 +37,9 @@ int sys_init(char *arg, char *n)
                 m_load(fcb);
         }
         memlo = bigbuf;
-        if (memtop - memlo < 150000L) {         /* see v_init */
+        if (memtop - memlo < 120000L) {         /* v_init takes 68K at least; the rest, for the drawing */
                 m_end();
-                con_puts("CAD needs more memory: a TPA of 440K at least.\r\n$");
+                con_puts("CAD needs more memory: 640K of RAM (a TPA of 440K).\r\n$");
                 return 0;
         }
         k_mode(1);

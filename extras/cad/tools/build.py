@@ -46,6 +46,8 @@ It is used like AutoCAD Release 10: commands with the keyboard, points with the
 mouse (left button: pick, right button: ENTER) or as x,y  @dx,dy  @dist<angle.
 HELP lists the commands. ^C or ESC cancel, F1 shows the text, and QUIT or END leave.
 
+It needs 640K of RAM (a TPA of 440K), and 768K for QL.DXF.
+
 The mouse is the one of MOUSE.SYS, at first the QIMI. For another one, once:
 
   PIP B:MOUSE.SYS=B:QIMSI.MOU

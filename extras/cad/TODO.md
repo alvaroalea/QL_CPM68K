@@ -1,6 +1,6 @@
 # CAD: pendiente
 
-`gem/`, `src/gem.s` y `build/sqlux-fix` son de [QL_CPM68K](https://github.com/alvaroalea/QL_CPM68K).
+`gem/` y `src/gem.s` son de [QL_CPM68K](https://github.com/alvaroalea/QL_CPM68K).
 
 ## 1. Dibujar todo con GSX
 
@@ -22,7 +22,8 @@ mira qué sabe hacer el GSX que haya (`what_gsx` en `src/view.c`) y se adapta.
 - [ ] Quedan fijos los 4 colores. Sin probar con otro tamaño de pantalla.
 - [x] Volver a medir. Lo que iba lento se ha acelerado en el GSX: texto, líneas y rellenos sólidos.
 
-Segundos en `qlemu`: el CAD con acceso directo, y todo por GSX con el BIOS actual:
+Segundos en `qlemu` cuando se hizo el cambio (los scripts han crecido después): el CAD con acceso directo, y todo
+por GSX:
 
 | Script | Directo | GSX |
 |---|---|---|
@@ -83,7 +84,8 @@ mismo `CAD.68K` valdría para el QL y para otros.
   - La opción resaltada del menú si además falta el modo transparente (32): hoy va en rojo, que
     saldría blanco como las demás. Marcarla de otra forma, por ejemplo con `>`.
 - [ ] Probar con un GSX-68K original, si aparece alguno.
-- [ ] Memoria: pide 440K libres. Ver si se puede bajar, porque muchos equipos tenían menos.
+- [ ] Memoria: pide una TPA de 440K (640K de RAM). El programa ocupa 321K, y `sys_init` (`src/cpm.c`) pide otros 120000
+  bytes. Ver si se puede bajar, porque muchos equipos tenían menos.
 
 ### Las funciones 42 y 43 en el otro BIOS
 
@@ -97,7 +99,7 @@ mismo `CAD.68K` valdría para el QL y para otros.
   del reloj.
 - [ ] Elegir la máquina: qué ratón y pantalla tiene, y si hay fuentes de su BIOS.
 
-## 3. Lo que falta respecto a AutoCAD 10
+## 3. Lo que falta respecto a otros CAD
 
 - [x] `WBLOCK`, `BASE`, e insertar otro fichero (DXF) como bloque.
 - [ ] Insertar un DWG sin tener que grabarlo antes como DXF; leer su punto base.
@@ -109,15 +111,16 @@ mismo `CAD.68K` valdría para el QL y para otros.
 - [x] Límites según la memoria libre (`v_init`); la lista de pantalla crece y devuelve la memoria al dibujo.
 - [x] Tramas de AutoCAD (`src/hatch.c`, `ACAD.PAT`), con huecos. De GSX solo queda `SOLID`.
 - [x] `WAIT` arriba a la derecha mientras se redibuja (`v_busy`, `v_tick`).
-- [ ] Memoria con 640K en QDOS: `QL.DXF` usa 88K, y la lista de pantalla casi todo lo demás, unos 30K.
-- [ ] Con 16 MB justos el sQLux no llega a arrancar el disco (con 15 sí): sin probar con más de 15 MB.
+- [ ] Memoria con 640K en QDOS: `QL.DXF` usa 87K, y la lista de pantalla casi todo lo demás, unos 30K.
+- [ ] Con 16256K de RAM (`RAMTOP = 16384`) el sQLux no llega a arrancar el disco; con 15232K (`RAMTOP = 15360`) sí.
+  Sin probar con más.
 - [x] Cotas asociativas (`DIMENSION`), `BASELINE`, `CONTINUE`, `HOMETEXT`, `NEWTEXT`, `UPDATE` y las variables
   `DIM...` de la versión 10, también en los DXF que se abren y se graban.
 - [ ] Cotas: `TRIM` y `EXTEND` de una cota lineal; `DIMSHO` (verla mientras se estira). De versiones posteriores:
   `ORDINATE` (una ajena se conserva, sin rehacerla), `TEDIT`, `OBLIQUE`, estilos.
 - [ ] `PURGE`, `RENAME`, `TIME`, `SKETCH`, `SHAPE`, Spline en `PEDIT`, AutoLISP.
+- [ ] `OSNAP QUICK`: se acepta, pero no hace nada.
 - [ ] `SELECT`, `MULTIPLE`, `ISOPLANE`. En 3D: `3DFACE`, `ELEV`, `HIDE`, `UCS`.
-- [ ] Tramas con los patrones de AutoCAD (hoy son las de GSX).
 - [ ] Grabar DWG (hoy solo los lee).
 
 ## 4. Sin comprobar
@@ -125,20 +128,12 @@ mismo `CAD.68K` valdría para el QL y para otros.
 - [ ] En un QL real.
 - [ ] `PLOT` con un plotter real.
 - [ ] Entidades 2D y cotas de un DWG grabado por AutoCAD: solo se han probado con uno fabricado aquí.
-- [ ] El aviso de poca memoria al arrancar: no se ha visto salir. Con `RAMTOP` 640, CP/M avisa antes.
+- [x] El aviso de poca memoria al arrancar en CP/M.
+- [ ] El mismo aviso en QDOS: no se ha visto salir.
 
-## 5. Cuelgue al mover el ratón en sQLux
+## 5. Quitar `qlemu` de las pruebas
 
-Es un fallo de sQLux, no del CAD: si al ejecutar `STOP` ya había una interrupción pendiente, la CPU
-se queda parada dentro del manejador.
-
-- [ ] Aplicar en sQLux `build/sqlux-fix/stop-mouse.patch`. `build/` no está en git: guardar el
-  parche y `stoptest.s` en otro sitio.
-- [ ] Probar la parte del ratón THOR del parche, que solo se ha compilado.
-
-## 6. Quitar `qlemu` de las pruebas
-
-De momento se sigue con `qlemu`. Aquí solo lo usa `test/test_cad.py`; en QL_CPM68K hace falta también
+De momento se sigue con `qlemu` para CP/M. Aquí solo lo usa `test/test_cad.py` (las de QDOS ya van en sQLux); en QL_CPM68K hace falta también
 para compilar (`tools/qlcc.py` y `tools/mksoft.py` ejecutan en él el compilador Alcyon C), así que
 allí se queda.
 
@@ -147,17 +142,18 @@ Comprobado: con la configuración de `test/sqlux.ini`, sQLux arranca CP/M y `PLA
 - [ ] Pasar `session()` de `test_cad.py` a `tools/sqlux-run.py` de sQLux. El MCP (`.mcp.json`) es para
   probar a mano: `make test` no lo puede llamar.
 - [ ] Esperar a que salga cada texto en la pantalla y no un tiempo fijo: así `PLATE` sola tarda 76 s,
-  y las 10 pruebas en `qlemu`, 42.
-- [ ] Pasar las otras nueve pruebas en sQLux.
+  y las 28 pruebas en `qlemu`, unos 3 minutos.
+- [ ] Pasar las demás pruebas de CP/M en sQLux, con 768K de RAM (`RAMTOP = 896`, como en `test/sqlux.ini`): con 640K pasan todas menos `QL`, que no cabe.
 - [ ] `PLOT LST:`: sQLux no emula la transmisión serie por hardware. Añadirla, o dejar esa prueba
   solo para cuando esté `qlemu`.
 - [ ] sQLux con `SPEED = 0`: el diálogo con el IPC se desincroniza y el teclado da basura. Con 16 va bien.
 
-## 7. Versión para QDOS
+## 6. Versión para QDOS
 
 Hecho: `make qdos`. Las pruebas dan los mismos ficheros que en CP/M, con Minerva y con JS.
 
 - [ ] Probar en un QL real.
+- [ ] `test_qdos.py` no repite todas las de CP/M: faltan volver a leer cotas y tramas, `WBLOCK`, `ATTEXT` y sin `5x8_fnt`.
 - [ ] Ratones: QIMSI y QIMI probados en sQLux. Thor e ICE solo se han compilado.
 - [ ] `PLOT` por SER2: sin probar (a fichero sí).
 - [ ] Teclado no inglés: las letras acentuadas se ignoran.

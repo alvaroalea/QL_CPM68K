@@ -28,7 +28,7 @@ Q = os.path.join(OUT, 'qdos')
 TK2 = {'trump': 'MOUSE = QIMSI\nTRUMPROM = tc219.bin', 'none': 'MOUSE = QIMSI\nBOOT_DEVICE = FLP1',
        'rom': 'MOUSE = QIMI\nROMIM = TK232.rom\nBOOT_DEVICE = FLP1'}      # (a QIMSI has that port)
 tk2 = 'trump'
-ram = 768                               # RAMTOP, in K: 768 is a QL with 640K
+ram = 768                               # RAMTOP, in K, is the RAM + 128: a QL with 640K
 INI = """SYSROM = %s
 ROMDIR = %s/build/roms/
 %s
